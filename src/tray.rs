@@ -4,7 +4,7 @@
 use crate::events::{push, Event};
 use crate::i18n::t;
 use crate::overlay::{self, Action, Mode};
-use crate::{export, history, hook, scroll, settings};
+use crate::{export, history, hook, scroll, settings, video};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Arc;
 use windows::core::{w, HSTRING, PCWSTR};
@@ -17,6 +17,14 @@ pub const CLASS: PCWSTR = w!("SpeedyCapture.Tray");
 const WM_APP_CMD: u32 = WM_APP + 1;
 const WM_APP_TRAY: u32 = WM_APP + 2;
 const NIN_KEYSELECT_: u32 = NIN_SELECT | 1; // NINF_KEY
+const NIN_BALLOONUSERCLICK_: u32 = WM_USER + 5;
+
+/// Zuletzt gespeichertes Video (für Klick auf den Hinweis)
+static LAST_VIDEO: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+fn video_dir() -> std::path::PathBuf {
+    settings::get().video_dir.unwrap_or_else(video::default_dir)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmd {
@@ -26,6 +34,7 @@ pub enum Cmd {
     Quit = 4,
     Settings = 5,
     Welcome = 6,
+    Video = 7,
 }
 
 impl Cmd {
@@ -37,6 +46,7 @@ impl Cmd {
             4 => Cmd::Quit,
             5 => Cmd::Settings,
             6 => Cmd::Welcome,
+            7 => Cmd::Video,
             _ => return None,
         })
     }
@@ -114,7 +124,15 @@ fn copy_wstr(dst: &mut [u16], s: &str) {
 
 fn tooltip() -> String {
     let s = settings::get();
-    format!("SpeedyCapture\n{}: {}\n{}: {}", t("Screenshot", "Screenshot"), s.hotkey_capture.label(), t("Scrolling", "Scrolling"), s.hotkey_scroll.label())
+    format!(
+        "SpeedyCapture\n{}: {}\n{}: {}\n{}: {}",
+        t("Screenshot", "Screenshot"),
+        s.hotkey_capture.label(),
+        t("Scrolling", "Scrolling"),
+        s.hotkey_scroll.label(),
+        t("Video", "Video"),
+        s.hotkey_video.label()
+    )
 }
 
 fn add_icon(hwnd: HWND) {
@@ -169,6 +187,8 @@ const ID_AUTOSTART: usize = 4;
 const ID_SETTINGS: usize = 5;
 const ID_QUIT: usize = 6;
 const ID_FOLDER: usize = 7;
+const ID_VIDEO: usize = 8;
+const ID_VIDEO_FOLDER: usize = 9;
 
 fn show_menu(hwnd: HWND) {
     let s = settings::get();
@@ -179,9 +199,15 @@ fn show_menu(hwnd: HWND) {
         };
         item(ID_CAPTURE, format!("{}\t{}", t("Screenshot", "Screenshot"), s.hotkey_capture.label()), MF_DEFAULT);
         item(ID_SCROLL, format!("{}\t{}", t("Scrolling-Screenshot", "Scrolling screenshot"), s.hotkey_scroll.label()), MENU_ITEM_FLAGS(0));
+        if video::is_active() {
+            item(ID_VIDEO, format!("{}\t{}", t("Videoaufnahme beenden", "Stop video recording"), s.hotkey_video.label()), MENU_ITEM_FLAGS(0));
+        } else {
+            item(ID_VIDEO, format!("{}\t{}", t("Video aufnehmen", "Record video"), s.hotkey_video.label()), MENU_ITEM_FLAGS(0));
+        }
         item(ID_EDITOR, t("Editor öffnen", "Open editor").into(), MENU_ITEM_FLAGS(0));
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
         item(ID_FOLDER, t("Verlaufsordner öffnen", "Open history folder").into(), MENU_ITEM_FLAGS(0));
+        item(ID_VIDEO_FOLDER, t("Videoordner öffnen", "Open video folder").into(), MENU_ITEM_FLAGS(0));
         let auto = if crate::winsys::autostart_enabled() { MF_CHECKED } else { MF_UNCHECKED };
         item(ID_AUTOSTART, t("Mit Windows starten", "Start with Windows").into(), auto);
         item(ID_SETTINGS, t("Einstellungen …", "Settings …").into(), MENU_ITEM_FLAGS(0));
@@ -197,6 +223,12 @@ fn show_menu(hwnd: HWND) {
         match cmd.0 as usize {
             ID_CAPTURE => post_to(hwnd, Cmd::Capture),
             ID_SCROLL => post_to(hwnd, Cmd::Scroll),
+            ID_VIDEO => post_to(hwnd, Cmd::Video),
+            ID_VIDEO_FOLDER => {
+                let dir = video_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                crate::winsys::shell_open(&dir.display().to_string());
+            }
             ID_EDITOR => push(Event::ShowEditor),
             ID_FOLDER => {
                 let _ = std::fs::create_dir_all(history::dir());
@@ -231,6 +263,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             match ev {
                 WM_CONTEXTMENU | WM_RBUTTONUP => show_menu(hwnd),
                 NIN_SELECT | NIN_KEYSELECT_ | WM_LBUTTONUP => push(Event::ShowEditor),
+                NIN_BALLOONUSERCLICK_ => {
+                    // Hinweis „Video gespeichert“ angeklickt: Datei im Ordner zeigen
+                    if let Some(p) = LAST_VIDEO.lock().unwrap().clone() {
+                        crate::winsys::show_in_folder(&p);
+                    }
+                }
                 _ => {}
             }
             LRESULT(0)
@@ -244,6 +282,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             match wp.0 {
                 1 => run_cmd(hwnd, Cmd::Capture),
                 2 => run_cmd(hwnd, Cmd::Scroll),
+                3 => run_cmd(hwnd, Cmd::Video),
                 _ => {}
             }
             LRESULT(0)
@@ -261,7 +300,7 @@ const TIMER_HOTKEYS: usize = 7;
 
 thread_local! {
     /// Per RegisterHotKey angemeldete Kürzel (Erfolg je Kürzel)
-    static REGISTERED: std::cell::Cell<Option<(settings::Hotkey, settings::Hotkey, bool, bool)>> = const { std::cell::Cell::new(None) };
+    static REGISTERED: std::cell::Cell<Option<([settings::Hotkey; 3], [bool; 3])>> = const { std::cell::Cell::new(None) };
 }
 
 /// Zusätzlich zum Tastatur-Hook die Kürzel als System-Hotkeys anmelden. Sie greifen,
@@ -270,10 +309,10 @@ thread_local! {
 /// wird es alle paar Sekunden erneut versucht.
 fn sync_hotkeys(hwnd: HWND) {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
-    let Some((cap, scr)) = hook::hotkeys() else { return };
+    let Some(keys) = hook::hotkeys() else { return };
     let prev = REGISTERED.with(|r| r.get());
-    if let Some((c, s, ok1, ok2)) = prev {
-        if c == cap && s == scr && ok1 && ok2 {
+    if let Some((k, ok)) = prev {
+        if k == keys && ok.iter().all(|x| *x) {
             return;
         }
     }
@@ -296,15 +335,22 @@ fn sync_hotkeys(hwnd: HWND) {
             RegisterHotKey(Some(hwnd), id, m, h.vk).is_ok()
         }
     };
-    let ok1 = reg(1, cap);
-    let ok2 = reg(2, scr);
-    REGISTERED.with(|r| r.set(Some((cap, scr, ok1, ok2))));
+    let ok = [reg(1, keys[0]), reg(2, keys[1]), reg(3, keys[2])];
+    REGISTERED.with(|r| r.set(Some((keys, ok))));
 }
 
 fn run_cmd(hwnd: HWND, cmd: Cmd) {
     match cmd {
         Cmd::Capture => capture(Mode::Normal),
         Cmd::Scroll => capture(Mode::Scroll),
+        Cmd::Video => {
+            // Zweites Drücken während der Aufnahme: stoppen
+            if video::is_active() {
+                video::request_stop();
+            } else {
+                capture(Mode::Video);
+            }
+        }
         Cmd::Editor => push(Event::ShowEditor),
         Cmd::Settings => push(Event::OpenSettings),
         Cmd::Welcome => {
@@ -363,10 +409,31 @@ fn capture(mode: Mode) {
                     deliver(img, default);
                 }
             }
+            Mode::Video => {
+                drop(sel.shot);
+                match video::run(sel.rect, s.video_countdown, &video_dir()) {
+                    Ok(Some(path)) => video_saved(path),
+                    Ok(None) => {}
+                    Err(e) => push(Event::Message(e)),
+                }
+            }
         }
     }
     BUSY.store(false, Ordering::SeqCst);
     push(Event::CaptureFinished);
+}
+
+/// Video fertig: in die Zwischenablage (als Datei), Hinweis zeigen, Editor informieren.
+fn video_saved(path: std::path::PathBuf) {
+    video::copy_file_to_clipboard(&path);
+    *LAST_VIDEO.lock().unwrap() = Some(path.clone());
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    balloon(
+        HWND(TRAY.load(Ordering::SeqCst) as *mut _),
+        t("Video gespeichert", "Video saved"),
+        &format!("{name}\n{}", t("In die Zwischenablage kopiert – klicken, um den Ordner zu öffnen.", "Copied to the clipboard – click to open the folder.")),
+    );
+    push(Event::VideoSaved(path));
 }
 
 /// Aufnahme weiterverarbeiten (eigener Thread: Kodieren und Zwischenablage dauern).

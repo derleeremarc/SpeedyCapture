@@ -17,6 +17,8 @@ pub enum Event {
     ShowEditor,
     /// Editor mit Einstellungen zeigen
     OpenSettings,
+    /// Video gespeichert (Pfad)
+    VideoSaved(std::path::PathBuf),
     /// Hinweis in der Statusleiste
     Status(String),
     /// Fehlermeldung als Dialog

@@ -22,6 +22,7 @@ mod scroll;
 mod settings;
 mod stitch;
 mod tray;
+mod video;
 mod winsys;
 
 use std::sync::Arc;
@@ -34,6 +35,8 @@ fn main() -> eframe::Result {
         Cmd::Capture
     } else if has("--scroll") {
         Cmd::Scroll
+    } else if has("--video") {
+        Cmd::Video
     } else if has("--settings") {
         Cmd::Settings
     } else {
@@ -71,7 +74,7 @@ fn main() -> eframe::Result {
     let first_run = !s.welcomed;
     // Druck-Taste gehört SpeedyCapture, sonst öffnet Windows das Snipping Tool, sobald
     // der Hook die Taste einmal nicht sieht (Programm beendet, Admin-Fenster im Vordergrund)
-    let uses_print = s.hotkey_capture.vk == settings::VK_SNAPSHOT || s.hotkey_scroll.vk == settings::VK_SNAPSHOT;
+    let uses_print = [s.hotkey_capture, s.hotkey_scroll, s.hotkey_video].iter().any(|h| h.vk == settings::VK_SNAPSHOT);
     if s.take_print_key && uses_print && winsys::snipping_uses_print_key() {
         winsys::set_snipping_print_key(false);
     }
@@ -88,13 +91,13 @@ fn main() -> eframe::Result {
     }
     winsys::refresh_autostart_path();
 
-    hook::set_hotkeys(s.hotkey_capture, s.hotkey_scroll);
+    hook::set_hotkeys(s.hotkey_capture, s.hotkey_scroll, s.hotkey_video);
     hook::start();
     tray::start(first_run);
 
-    let start_hidden = background || matches!(cmd, Cmd::Capture | Cmd::Scroll);
+    let start_hidden = background || matches!(cmd, Cmd::Capture | Cmd::Scroll | Cmd::Video);
     match cmd {
-        Cmd::Capture | Cmd::Scroll => {
+        Cmd::Capture | Cmd::Scroll | Cmd::Video => {
             // kurz warten, bis der Tray-Thread läuft
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(300));

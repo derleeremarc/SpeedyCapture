@@ -27,7 +27,8 @@ pub enum Route {
 static ROUTE: AtomicU8 = AtomicU8::new(0);
 static TARGET: AtomicIsize = AtomicIsize::new(0);
 static TRAY: AtomicIsize = AtomicIsize::new(0);
-static HOTKEYS: Mutex<Option<(Hotkey, Hotkey)>> = Mutex::new(None);
+/// Screenshot, Scrolling, Video
+static HOTKEYS: Mutex<Option<[Hotkey; 3]>> = Mutex::new(None);
 /// Ein Kürzel ist gerade gedrückt (gegen Tastenwiederholung)
 static HELD: AtomicBool = AtomicBool::new(false);
 /// Loslassen dieser Taste noch verschlucken (gerade als Kürzel aufgenommen)
@@ -44,16 +45,29 @@ pub fn set_route(r: Route) {
     }
 }
 
-pub fn hotkeys() -> Option<(Hotkey, Hotkey)> {
+pub fn hotkeys() -> Option<[Hotkey; 3]> {
     *HOTKEYS.lock().unwrap()
 }
 
-pub fn set_hotkeys(capture: Hotkey, scroll: Hotkey) {
-    *HOTKEYS.lock().unwrap() = Some((capture, scroll));
+pub fn set_hotkeys(capture: Hotkey, scroll: Hotkey, video: Hotkey) {
+    *HOTKEYS.lock().unwrap() = Some([capture, scroll, video]);
 }
 
 pub fn set_tray(hwnd: HWND) {
     TRAY.store(hwnd.0 as isize, Ordering::SeqCst);
+}
+
+/// Eine unbelegte Taste einspeisen, damit das spätere Loslassen von Alt/Win nicht
+/// als „nur Alt“ (Menüleiste) bzw. „nur Win“ (Startmenü) gilt.
+fn mask_modifier_release() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let key = |up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } },
+    };
+    unsafe {
+        SendInput(&[key(false), key(true)], std::mem::size_of::<INPUT>() as i32);
+    }
 }
 
 fn down(vk: i32) -> bool {
@@ -112,11 +126,17 @@ unsafe extern "system" fn proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         return LRESULT(1);
                     }
                     let keys = *HOTKEYS.lock().unwrap();
-                    if let Some((cap, scr)) = keys {
-                        if vk == cap.vk || vk == scr.vk {
+                    if let Some(keys) = keys {
+                        if keys.iter().any(|k| k.vk == vk) {
                             let now = current(vk);
-                            let which = if now == scr { Some(crate::tray::Cmd::Scroll) } else if now == cap { Some(crate::tray::Cmd::Capture) } else { None };
+                            let cmds = [crate::tray::Cmd::Capture, crate::tray::Cmd::Scroll, crate::tray::Cmd::Video];
+                            let which = keys.iter().position(|k| *k == now).map(|i| cmds[i]);
                             if let Some(cmd) = which {
+                                if is_down && (now.alt || now.win) {
+                                    // Alt/Win allein losgelassen würde sonst das Menü des
+                                    // Programms bzw. das Startmenü öffnen
+                                    mask_modifier_release();
+                                }
                                 if is_down {
                                     if !HELD.swap(true, Ordering::SeqCst) {
                                         crate::tray::post_to(HWND(TRAY.load(Ordering::SeqCst) as *mut _), cmd);

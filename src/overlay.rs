@@ -22,6 +22,7 @@ pub const WM_APP_KEY: u32 = WM_APP + 10;
 pub enum Mode {
     Normal,
     Scroll,
+    Video,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,6 +31,7 @@ pub enum Action {
     Copy,
     Save,
     Scroll,
+    Video,
     Cancel,
 }
 
@@ -459,6 +461,10 @@ fn layout_buttons(ov: &mut Ov) {
             (Action::Scroll, "\u{E74B}", t("Scrollen starten", "Start scrolling"), true),
             (Action::Cancel, "\u{E711}", "", false),
         ],
+        Mode::Video => vec![
+            (Action::Video, "\u{E714}", t("Aufnahme starten", "Start recording"), true),
+            (Action::Cancel, "\u{E711}", "", false),
+        ],
     };
     let f = font((14.0 * s) as i32, 400, w!("Segoe UI"));
     let bh = (34.0 * s) as i32;
@@ -493,6 +499,15 @@ fn layout_buttons(ov: &mut Ov) {
     for ((action, icon, label, primary), w) in defs.into_iter().zip(widths) {
         ov.btns.push(Btn { rect: RECT { left: bx, top: y + inner, right: bx + w, bottom: y + inner + bh }, action, icon, label, primary });
         bx += w + gap;
+    }
+}
+
+/// Aktion für Enter/Doppelklick
+fn primary_action(ov: &Ov) -> Action {
+    match ov.mode {
+        Mode::Scroll => Action::Scroll,
+        Mode::Video => Action::Video,
+        Mode::Normal => ov.default_action,
     }
 }
 
@@ -583,6 +598,10 @@ fn paint(ov: &mut Ov) {
                 Mode::Scroll => t(
                     "Scrolling-Screenshot: scrollbaren Bereich anklicken oder aufziehen  ·  Strg: ganzes Fenster  ·  Esc: Abbrechen",
                     "Scrolling screenshot: click or drag the scrollable area  ·  Ctrl: whole window  ·  Esc: cancel",
+                ),
+                Mode::Video => t(
+                    "Video: Bereich aufziehen oder Fenster anklicken  ·  Strg: Fensterteil  ·  Esc: Abbrechen",
+                    "Video: drag an area or click a window  ·  Ctrl: window part  ·  Esc: cancel",
                 ),
             };
             let f = font((14.0 * s) as i32, 400, w!("Segoe UI"));
@@ -756,7 +775,7 @@ fn on_key(ov: &mut Ov, vk: u32, mods: u32) {
         }
         VK_RET => {
             if ov.sel.is_some() {
-                let a = if ov.mode == Mode::Scroll { Action::Scroll } else { ov.default_action };
+                let a = primary_action(ov);
                 finish(ov, a);
             } else if ov.hover.is_some() {
                 ov.sel = ov.hover;
@@ -880,7 +899,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_LBUTTONDBLCLK => {
                 let p = lparam_point(ov, lp);
                 if ov.sel.is_some_and(|s| capture::contains(&s, p)) && button_at(ov, p).is_none() {
-                    let a = if ov.mode == Mode::Scroll { Action::Scroll } else { ov.default_action };
+                    let a = primary_action(ov);
                     finish(ov, a);
                 } else {
                     on_down(ov, p);

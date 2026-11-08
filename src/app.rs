@@ -275,7 +275,7 @@ impl App {
     }
 
     /// Aufnahme aus dem Editor starten: Fenster vorher ausblenden.
-    fn start_capture(&mut self, ctx: &egui::Context, scroll: bool) {
+    fn start_capture(&mut self, ctx: &egui::Context, cmd: tray::Cmd) {
         self.finish_editing();
         self.flush(ctx);
         let was_visible = self.visible;
@@ -287,7 +287,7 @@ impl App {
             if was_visible {
                 std::thread::sleep(std::time::Duration::from_millis(280));
             }
-            tray::post(if scroll { tray::Cmd::Scroll } else { tray::Cmd::Capture });
+            tray::post(cmd);
         });
     }
 
@@ -770,19 +770,28 @@ impl App {
                     self.show_window(ctx);
                 }
                 Event::Status(s) => self.status = s,
+                Event::VideoSaved(p) => {
+                    self.status = format!("{} {}", t("Video gespeichert und in die Zwischenablage kopiert:", "Video saved and copied to the clipboard:"), p.display());
+                    if self.hidden_for_capture {
+                        self.hidden_for_capture = false;
+                        self.show_window(ctx);
+                    }
+                }
                 Event::Message(m) => {
                     self.error = Some(m);
                     self.show_window(ctx);
                 }
                 Event::HotkeyRecorded(h) => {
                     if let (Some(which), Some(h)) = (self.recording, h) {
-                        let other = if which == 0 { self.s.hotkey_scroll } else { self.s.hotkey_capture };
-                        if h == other {
+                        let keys = [self.s.hotkey_capture, self.s.hotkey_scroll, self.s.hotkey_video];
+                        if keys.iter().enumerate().any(|(i, k)| i != which as usize && *k == h) {
                             self.status = t("Dieses Tastenkürzel ist schon vergeben.", "This shortcut is already in use.").into();
-                        } else if which == 0 {
-                            self.s.hotkey_capture = h;
                         } else {
-                            self.s.hotkey_scroll = h;
+                            match which {
+                                0 => self.s.hotkey_capture = h,
+                                1 => self.s.hotkey_scroll = h,
+                                _ => self.s.hotkey_video = h,
+                            }
                         }
                     }
                     self.recording = None;
@@ -814,8 +823,8 @@ impl App {
     fn sync_settings(&mut self) {
         let cur = settings::get();
         if cur != self.s {
-            if cur.hotkey_capture != self.s.hotkey_capture || cur.hotkey_scroll != self.s.hotkey_scroll {
-                hook::set_hotkeys(self.s.hotkey_capture, self.s.hotkey_scroll);
+            if cur.hotkey_capture != self.s.hotkey_capture || cur.hotkey_scroll != self.s.hotkey_scroll || cur.hotkey_video != self.s.hotkey_video {
+                hook::set_hotkeys(self.s.hotkey_capture, self.s.hotkey_scroll, self.s.hotkey_video);
             }
             if cur.history_max != self.s.history_max {
                 history::prune(self.s.history_max);
@@ -854,7 +863,7 @@ impl App {
                     Key::C => self.copy(),
                     Key::S => self.save_as(),
                     Key::O => self.dialog_open(ctx),
-                    Key::N => self.start_capture(ctx, false),
+                    Key::N => self.start_capture(ctx, tray::Cmd::Capture),
                     Key::Num0 => self.fit = true,
                     Key::Num1 => self.set_zoom(1.0, None),
                     Key::Plus | Key::Equals => self.set_zoom(self.zoom * 1.25, None),

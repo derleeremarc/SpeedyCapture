@@ -92,6 +92,11 @@ pub struct Settings {
     pub lang: Option<Lang>,
     pub hotkey_capture: Hotkey,
     pub hotkey_scroll: Hotkey,
+    pub hotkey_video: Hotkey,
+    /// Countdown vor der Videoaufnahme (Sekunden)
+    pub video_countdown: u32,
+    /// Ordner für Videos (None: Videos\SpeedyCapture)
+    pub video_dir: Option<PathBuf>,
     pub copy_after_capture: bool,
     pub open_editor_after_capture: bool,
     pub autosave: bool,
@@ -123,6 +128,9 @@ impl Default for Settings {
             lang: None,
             hotkey_capture: Hotkey::plain(VK_SNAPSHOT),
             hotkey_scroll: Hotkey { shift: true, ..Hotkey::plain(VK_SNAPSHOT) },
+            hotkey_video: Hotkey { alt: true, ..Hotkey::plain(VK_SNAPSHOT) },
+            video_countdown: 3,
+            video_dir: None,
             copy_after_capture: true,
             open_editor_after_capture: true,
             autosave: false,

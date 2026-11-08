@@ -29,6 +29,7 @@ pub const RED: Color32 = Color32::from_rgb(198, 40, 40);
 pub const IC_CAMERA: &str = "\u{E722}";
 pub const IC_MORE: &str = "\u{E712}";
 pub const IC_SCROLL: &str = "\u{E8CB}";
+pub const IC_VIDEO: &str = "\u{E714}";
 pub const IC_OPEN: &str = "\u{E8E5}";
 pub const IC_COPY: &str = "\u{E8C8}";
 pub const IC_SAVE: &str = "\u{E74E}";
@@ -291,7 +292,7 @@ impl App {
             .on_hover_text(format!("{} ({})", t("Neuer Screenshot", "New screenshot"), self.s.hotkey_capture.label()))
             .clicked()
         {
-            self.start_capture(&ctx, false);
+            self.start_capture(&ctx, tray::Cmd::Capture);
         }
         let has_doc = self.doc.is_some();
         if stage <= 2 {
@@ -300,7 +301,14 @@ impl App {
                 .on_hover_text(format!("{} ({})", t("Scrolling-Screenshot", "Scrolling screenshot"), self.s.hotkey_scroll.label()))
                 .clicked()
             {
-                self.start_capture(&ctx, true);
+                self.start_capture(&ctx, tray::Cmd::Scroll);
+            }
+            if ui
+                .add(Button::new(il(IC_VIDEO, lbl("Video", "Video"))).min_size(vec2(32.0, 30.0)))
+                .on_hover_text(format!("{} ({})", t("Video aufnehmen", "Record video"), self.s.hotkey_video.label()))
+                .clicked()
+            {
+                self.start_capture(&ctx, tray::Cmd::Video);
             }
             vsep(ui);
             if ui
@@ -350,11 +358,15 @@ impl App {
                 ui.set_min_width(260.0);
                 if ui.button(il(IC_CAMERA, &format!("{}   ({})", t("Screenshot", "Screenshot"), self.s.hotkey_capture.label()))).clicked() {
                     ui.close();
-                    self.start_capture(&ctx, false);
+                    self.start_capture(&ctx, tray::Cmd::Capture);
                 }
                 if ui.button(il(IC_SCROLL, &format!("{}   ({})", t("Scrolling-Screenshot", "Scrolling screenshot"), self.s.hotkey_scroll.label()))).clicked() {
                     ui.close();
-                    self.start_capture(&ctx, true);
+                    self.start_capture(&ctx, tray::Cmd::Scroll);
+                }
+                if ui.button(il(IC_VIDEO, &format!("{}   ({})", t("Video aufnehmen", "Record video"), self.s.hotkey_video.label()))).clicked() {
+                    ui.close();
+                    self.start_capture(&ctx, tray::Cmd::Video);
                 }
                 ui.separator();
                 if ui.button(il(IC_OPEN, t("Bild öffnen …", "Open image …"))).clicked() {
@@ -379,6 +391,12 @@ impl App {
                     ui.close();
                     let _ = std::fs::create_dir_all(history::dir());
                     winsys::shell_open(&history::dir().display().to_string());
+                }
+                if ui.button(il(IC_FOLDER, t("Videoordner öffnen", "Open video folder"))).clicked() {
+                    ui.close();
+                    let dir = self.s.video_dir.clone().unwrap_or_else(crate::video::default_dir);
+                    let _ = std::fs::create_dir_all(&dir);
+                    winsys::shell_open(&dir.display().to_string());
                 }
                 ui.separator();
                 if ui.button(il(IC_SETTINGS, t("Einstellungen …", "Settings …"))).clicked() {
@@ -629,11 +647,13 @@ impl App {
                     } else {
                         ui.label(
                             RichText::new(format!(
-                                "{}: {}   ·   {}: {}",
+                                "{}: {}   ·   {}: {}   ·   {}: {}",
                                 t("Screenshot", "Screenshot"),
                                 self.s.hotkey_capture.label(),
                                 t("Scrolling", "Scrolling"),
-                                self.s.hotkey_scroll.label()
+                                self.s.hotkey_scroll.label(),
+                                t("Video", "Video"),
+                                self.s.hotkey_video.label()
                             ))
                             .color(MUTED)
                             .size(12.0),
@@ -784,15 +804,19 @@ impl App {
             ui.label(RichText::new(t("Bildschirm aufnehmen, markieren und teilen.", "Capture, annotate and share your screen.")).size(15.0).color(MUTED));
             ui.add_space(22.0);
             ui.horizontal(|ui| {
-                let w = 3.0 * 220.0 + 2.0 * 12.0;
+                let w = 4.0 * 200.0 + 3.0 * 12.0;
                 ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
-                if ui.add(primary(IC_CAMERA, t("Screenshot", "Screenshot")).min_size(vec2(220.0, 46.0))).clicked() {
-                    self.start_capture(&ctx, false);
+                if ui.add(primary(IC_CAMERA, t("Screenshot", "Screenshot")).min_size(vec2(200.0, 46.0))).clicked() {
+                    self.start_capture(&ctx, tray::Cmd::Capture);
                 }
                 ui.add_space(6.0);
-                let outline = |b: Button<'static>| b.fill(Color32::WHITE).stroke(Stroke::new(1.0, LINE)).min_size(vec2(220.0, 46.0));
+                let outline = |b: Button<'static>| b.fill(Color32::WHITE).stroke(Stroke::new(1.0, LINE)).min_size(vec2(200.0, 46.0));
                 if ui.add(outline(Button::new(il(IC_SCROLL, t("Scrolling-Screenshot", "Scrolling screenshot"))))).clicked() {
-                    self.start_capture(&ctx, true);
+                    self.start_capture(&ctx, tray::Cmd::Scroll);
+                }
+                ui.add_space(6.0);
+                if ui.add(outline(Button::new(il(IC_VIDEO, t("Video aufnehmen", "Record video"))))).clicked() {
+                    self.start_capture(&ctx, tray::Cmd::Video);
                 }
                 ui.add_space(6.0);
                 if ui.add(outline(Button::new(il(IC_OPEN, t("Bild öffnen", "Open image"))))).clicked() {
@@ -802,11 +826,13 @@ impl App {
             ui.add_space(14.0);
             ui.label(
                 RichText::new(format!(
-                    "{} {}  ·  {} {}",
+                    "{} {}  ·  {} {}  ·  {} {}",
                     self.s.hotkey_capture.label(),
                     t("für einen Screenshot", "for a screenshot"),
                     self.s.hotkey_scroll.label(),
                     t("für einen Scrolling-Screenshot", "for a scrolling screenshot"),
+                    self.s.hotkey_video.label(),
+                    t("für ein Video", "for a video"),
                 ))
                 .color(MUTED)
                 .size(12.5),
@@ -872,7 +898,11 @@ impl App {
                 ui.set_min_width(170.0);
                 ui.label(label);
             });
-            let hk = if which == 0 { self.s.hotkey_capture } else { self.s.hotkey_scroll };
+            let hk = match which {
+                0 => self.s.hotkey_capture,
+                1 => self.s.hotkey_scroll,
+                _ => self.s.hotkey_video,
+            };
             let recording = self.recording == Some(which);
             let text = if recording { t("Taste drücken … (Esc: abbrechen)", "Press a key … (Esc: cancel)").to_string() } else { hk.label() };
             Frame::new().fill(if recording { ACCENT_SOFT } else { Color32::WHITE }).stroke(Stroke::new(1.0, if recording { ACCENT } else { LINE })).corner_radius(6).inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
@@ -896,6 +926,7 @@ impl App {
             ui.label(RichText::new(t("Tastenkürzel", "Shortcuts")).color(ACCENT_DARK).family(FontFamily::Name("strong".into())));
             self.hotkey_row(ui, 0, t("Screenshot", "Screenshot"));
             self.hotkey_row(ui, 1, t("Scrolling-Screenshot", "Scrolling screenshot"));
+            self.hotkey_row(ui, 2, t("Video", "Video"));
             let mut snip = self.snip_key;
             if ui
                 .checkbox(&mut snip, t("Druck-Taste öffnet das Windows-Snipping-Tool", "Print Screen opens the Windows Snipping Tool"))
@@ -931,6 +962,23 @@ impl App {
                 ui.label(RichText::new(t("Format", "Format")).color(MUTED));
                 ui.selectable_value(&mut self.s.autosave_format, settings::Format::Png, "PNG");
                 ui.selectable_value(&mut self.s.autosave_format, settings::Format::Jpg, "JPG");
+            });
+            ui.add_space(10.0);
+
+            ui.label(RichText::new(t("Video", "Video")).color(ACCENT_DARK).family(FontFamily::Name("strong".into())));
+            ui.horizontal(|ui| {
+                ui.label(t("Countdown vor der Aufnahme", "Countdown before recording"));
+                ui.add(egui::DragValue::new(&mut self.s.video_countdown).range(0..=10).speed(0.1).suffix(t(" Sekunden", " seconds")));
+            });
+            ui.horizontal(|ui| {
+                ui.label(t("Videos speichern in", "Save videos to"));
+                let dir = self.s.video_dir.clone().unwrap_or_else(crate::video::default_dir);
+                if ui.add(Button::new(il(IC_FOLDER, &dir.display().to_string())).truncate()).on_hover_text(t("Ordner wählen", "Choose folder")).clicked() {
+                    let start = if dir.exists() { dir.clone() } else { dir.parent().map(|p| p.to_path_buf()).unwrap_or(dir.clone()) };
+                    if let Some(p) = rfd::FileDialog::new().set_directory(&start).pick_folder() {
+                        self.s.video_dir = Some(p);
+                    }
+                }
             });
             ui.add_space(10.0);
 

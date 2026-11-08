@@ -9,8 +9,9 @@ SpeedyPDF mit türkiser Akzentfarbe. Deutsch und Englisch (folgt der Windows-Spr
 |---|---|
 | **Druck** | Screenshot: Bereich aufziehen oder Fenster anklicken |
 | **Umschalt+Druck** | Scrolling-Screenshot |
+| **Alt+Druck** | Video aufnehmen (nochmals drücken = Stopp) |
 
-Beide Kürzel sind in den Einstellungen änderbar (⚙ → „Ändern“, dann die gewünschte Taste drücken).
+Alle Kürzel sind in den Einstellungen änderbar (⚙ → „Ändern“, dann die gewünschte Taste drücken).
 
 SpeedyCapture läuft im Hintergrund mit Tray-Symbol (Rechtsklick: Screenshot, Scrolling-Screenshot, Editor
 öffnen, Verlaufsordner, Mit Windows starten, Einstellungen, Beenden; Linksklick: Editor). Das Schließen des
@@ -33,6 +34,15 @@ Bereich wählen (standardmäßig rastet die Auswahl auf den scrollbaren Inhaltsb
 SpeedyCapture scrollt per Mausrad automatisch weiter und setzt die Bilder zusammen. Feststehende Kopf- und
 Fußzeilen werden erkannt und nur einmal übernommen. Am Ende hört es von selbst auf; vorher mit **Enter/Fertig**
 beenden oder mit **Esc** abbrechen. Maus aus dem Bereich bewegen = pausieren.
+
+### Video
+
+Bereich wählen wie beim Screenshot, „Aufnahme starten“ – nach einem Countdown (Standard 3 Sekunden,
+einstellbar 0–10) wird der Bereich samt Mauszeiger mit 30 Bildern/s als MP4 (H.264, Windows Media Foundation)
+aufgenommen. Stopp über das Bedienfeld oder nochmals Alt+Druck; ✕ verwirft die Aufnahme. Enter/Esc werden
+während der Aufnahme nicht abgefangen, damit man im aufgenommenen Programm normal arbeiten kann. Das Video
+landet in `Videos\SpeedyCapture` (einstellbar) und als Datei in der Zwischenablage – direkt in Chats oder
+Mails einfügbar; ein Klick auf den Hinweis öffnet den Ordner. Ton wird nicht aufgenommen.
 
 ### Editor
 
@@ -71,7 +81,7 @@ cargo run -- --background    # wie beim Autostart: nur Tray
 cargo test                   # Tests für das Zusammensetzen der Scrolling-Screenshots
 ```
 
-Kommandozeile: `--capture`, `--scroll`, `--settings`, `--background`; läuft SpeedyCapture schon, wird der
+Kommandozeile: `--capture`, `--scroll`, `--video`, `--settings`, `--background`; läuft SpeedyCapture schon, wird der
 Befehl an die laufende Instanz weitergegeben.
 
 Icon neu erzeugen (aus `assets/speedycapture.svg`): `cd tools/mkicon; cargo run --release`
@@ -85,6 +95,7 @@ Icon neu erzeugen (aus `assets/speedycapture.svg`): `cd tools/mkicon; cargo run 
 | `src/tray.rs` | Tray-Symbol, Menü, Aufnahmeabläufe |
 | `src/overlay.rs` | Auswahl-Overlay (Win32/GDI): Einrasten, Griffe, Knopfleiste |
 | `src/scroll.rs`, `src/stitch.rs` | Scrolling-Aufnahme und Zusammensetzen |
+| `src/video.rs` | Videoaufnahme (Countdown, Media-Foundation-Encoder, Bedienfeld) |
 | `src/capture.rs` | Bildschirm abgreifen, Fenster- und Monitorliste |
 | `src/render.rs` | Anmerkungen einbrennen (tiny-skia, ab_glyph) |
 | `src/app.rs`, `src/app/ui.rs` | Editor (egui) |
