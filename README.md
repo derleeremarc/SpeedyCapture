@@ -65,6 +65,7 @@ Voraussetzungen: Rust (MSVC), Visual Studio Build Tools (C++), Inno Setup 6.
 
 ```powershell
 .\build-installer.ps1        # Tests + Release + dist\SpeedyCapture-Setup-<version>.exe
+                             # + Kopie nach website\public\download (Version, Grösse, SHA-256 auf der Website)
 cargo run                    # Entwicklung
 cargo run -- --background    # wie beim Autostart: nur Tray
 cargo test                   # Tests für das Zusammensetzen der Scrolling-Screenshots
