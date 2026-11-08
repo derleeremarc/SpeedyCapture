@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SpeedyCapture – Bildschirmaufnahmen mit Editor</title>
-<meta name="description" content="SpeedyCapture: Screenshots per Druck-Taste, Scrolling-Screenshots und ein Editor für Pfeile, Boxen, Text und Weichzeichnen – für Windows. Ohne Konto, ohne Werbung, ohne Internetzugriff.">
+<meta name="description" content="SpeedyCapture: Screenshots per Druck-Taste, Scrolling-Screenshots, Bildschirmvideos und ein Editor für Pfeile, Boxen, Text und Weichzeichnen – für Windows. Ohne Konto, ohne Werbung, ohne Internetzugriff.">
 <script>
   // Erstbesuch: englischsprachige Browser auf /en/ leiten (gewählte Sprache hat Vorrang)
   try {
@@ -23,7 +23,7 @@
 <meta property="og:site_name" content="SpeedyCapture">
 <meta property="og:locale" content="de_CH">
 <meta property="og:title" content="SpeedyCapture – Bildschirmaufnahmen mit Editor">
-<meta property="og:description" content="Screenshots per Druck-Taste, Scrolling-Screenshots und ein schneller Editor – für Windows. Ohne Konto, ohne Werbung.">
+<meta property="og:description" content="Screenshots per Druck-Taste, Scrolling-Screenshots, Bildschirmvideos und ein schneller Editor – für Windows. Ohne Konto, ohne Werbung.">
 <meta property="og:url" content="https://speedycapture.sabineundmarc.ch/">
 <meta property="og:image" content="https://speedycapture.sabineundmarc.ch/img/og-de.jpg?v=2">
 <meta property="og:image:type" content="image/jpeg">
@@ -56,7 +56,7 @@
   <div class="wrap">
     <div>
       <h1>Bildschirm einfangen – <em>blitzschnell</em>.</h1>
-      <p class="lead">Druck-Taste, Bereich aufziehen, fertig. Danach Pfeile, Boxen und Text einzeichnen, Vertrauliches weichzeichnen und ab in die Zwischenablage. Benannt nach einem Kater, der <a href="#speedy">noch nie etwas gefangen hat</a>.</p>
+      <p class="lead">Druck-Taste, Bereich aufziehen, fertig. Danach Pfeile, Boxen und Text einzeichnen, Vertrauliches weichzeichnen und ab in die Zwischenablage. Oder gleich ein kurzes Video aufnehmen. Benannt nach einem Kater, der <a href="#speedy">noch nie etwas gefangen hat</a>.</p>
       <div class="actions">
         <a class="btn btn-accent" href="#download"><span class="mi" aria-hidden="true">desktop_windows</span>Für Windows</a>
         <a class="btn btn-ghost" href="#funktionen"><span class="mi" aria-hidden="true">list</span>Funktionen</a>
@@ -81,8 +81,8 @@
       <div class="card"><span class="mi" aria-hidden="true">swap_vert</span><h3>Scrolling-Screenshot</h3><p>Ganze Webseiten und lange Dokumente: SpeedyCapture scrollt selbst und setzt alles zusammen.</p></div>
       <div class="card"><span class="mi" aria-hidden="true">edit</span><h3>Beschriften</h3><p>Pfeile, Boxen, Textmarker, Text und Stift. Alles bleibt bearbeitbar, bis du fertig bist.</p></div>
       <div class="card"><span class="mi" aria-hidden="true">blur_on</span><h3>Weichzeichnen &amp; Überdecken</h3><p>Passwörter, Namen und Adressen unkenntlich machen, bevor du den Screenshot teilst.</p></div>
-      <div class="card"><span class="mi" aria-hidden="true">content_copy</span><h3>Kopieren &amp; Speichern</h3><p>Direkt in die Zwischenablage oder als PNG, JPG, BMP oder WebP – auf Wunsch automatisch.</p></div>
-      <div class="card"><span class="mi" aria-hidden="true">history</span><h3>Verlauf</h3><p>Die letzten Screenshots bleiben griffbereit und lassen sich später weiter bearbeiten.</p></div>
+      <div class="card"><span class="mi" aria-hidden="true">videocam</span><h3>Video aufnehmen</h3><p>Alt+Druck, Bereich wählen, Countdown – und los. Das MP4 liegt danach direkt in der Zwischenablage, bereit für Chat oder Mail.</p></div>
+      <div class="card"><span class="mi" aria-hidden="true">content_copy</span><h3>Kopieren, Speichern, Verlauf</h3><p>In die Zwischenablage oder als PNG, JPG, BMP oder WebP. Die letzten Screenshots bleiben griffbereit und weiter bearbeitbar.</p></div>
     </div>
   </div>
 </section>
@@ -106,6 +106,7 @@
       <div class="vs-row"><span class="mi" aria-hidden="true">bolt</span><span>Reagiert auf das Geräusch der Futterdose. Auf sonst nichts.</span><span>Reagiert sofort auf die Druck-Taste.</span></div>
       <div class="vs-row"><span class="mi" aria-hidden="true">center_focus_strong</span><span>Verfehlt die Fliege an der Wand seit Jahren zuverlässig.</span><span>Rastet pixelgenau an Fensterkanten ein.</span></div>
       <div class="vs-row"><span class="mi" aria-hidden="true">swap_vert</span><span>Scrollt sich höchstens vom Sofa auf den Teppich. Und zurück.</span><span>Scrollt durch ganze Webseiten und setzt sie zusammen.</span></div>
+      <div class="vs-row"><span class="mi" aria-hidden="true">videocam</span><span>Bewegt sich in Zeitlupe. Wenn überhaupt.</span><span>Nimmt flüssige Videos mit 30 Bildern pro Sekunde auf.</span></div>
       <div class="vs-row"><span class="mi" aria-hidden="true">blur_on</span><span>Hat die Augen meistens zu – sieht also nichts Vertrauliches.</span><span>Zeichnet Vertrauliches weich, bevor du es teilst.</span></div>
     </div>
     </div>
@@ -135,6 +136,7 @@
           <ul class="keys">
             <li><span><kbd>Druck</kbd></span><span>Screenshot</span></li>
             <li><span><kbd>Umschalt</kbd> + <kbd>Druck</kbd></span><span>Scrolling-Screenshot</span></li>
+            <li><span><kbd>Alt</kbd> + <kbd>Druck</kbd></span><span>Video starten / beenden</span></li>
             <li><span><kbd>Enter</kbd></span><span>Übernehmen</span></li>
             <li><span><kbd>Esc</kbd></span><span>Abbrechen</span></li>
           </ul>
@@ -186,7 +188,7 @@
   <div class="wrap">
     <span class="mi" aria-hidden="true">verified_user</span>
     <div>
-      <h2>Deine Screenshots bleiben bei dir</h2>
+      <h2>Deine Screenshots und Videos bleiben bei dir</h2>
       <p>SpeedyCapture hat keinen Internetzugriff, sammelt keine Daten und braucht kein Konto. Das Einzige, was hier auf der Lauer liegt, ist Speedy – und der ist harmlos.</p>
     </div>
     <a class="btn btn-ghost" href="/datenschutz/">Datenschutz &amp; Disclaimer</a>
