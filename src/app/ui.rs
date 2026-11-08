@@ -1,0 +1,847 @@
+﻿//! Leisten, Verlaufsleiste, Dialoge und Stil – angelehnt an SpeedyPDF.
+//!
+//! Gestaltung: kühle, ruhige Arbeitsflächen; der Screenshot liegt auf einem
+//! dunklen „Leuchttisch“. Türkis kennzeichnet nur den aktiven Zustand.
+
+use super::*;
+use egui::text::LayoutJob;
+use egui::{Align, Align2, Button, CornerRadius, FontFamily, FontId, Frame, Id, Layout, Margin, RichText, TextFormat, TextStyle, WidgetText};
+
+// ---------------------------------------------------------------------------
+// Farben
+
+pub const ACCENT: Color32 = Color32::from_rgb(0, 150, 155);
+pub const ACCENT_DARK: Color32 = Color32::from_rgb(0, 122, 127);
+pub const ACCENT_SOFT: Color32 = Color32::from_rgb(224, 244, 245);
+pub const INK: Color32 = Color32::from_rgb(35, 38, 43);
+pub const MUTED: Color32 = Color32::from_rgb(107, 112, 121);
+pub const LINE: Color32 = Color32::from_rgb(222, 224, 229);
+pub const CHROME: Color32 = Color32::from_rgb(247, 248, 250);
+pub const RAIL: Color32 = Color32::from_rgb(237, 238, 242);
+pub const SEGMENT: Color32 = Color32::from_rgb(232, 234, 238);
+pub const HOVER: Color32 = Color32::from_rgb(232, 234, 238);
+pub const DESK: Color32 = Color32::from_rgb(59, 63, 70);
+pub const RED: Color32 = Color32::from_rgb(198, 40, 40);
+
+// ---------------------------------------------------------------------------
+// Symbole (Segoe Fluent Icons / MDL2)
+
+pub const IC_CAMERA: &str = "\u{E722}";
+pub const IC_SCROLL: &str = "\u{E8CB}";
+pub const IC_OPEN: &str = "\u{E8E5}";
+pub const IC_COPY: &str = "\u{E8C8}";
+pub const IC_SAVE: &str = "\u{E74E}";
+pub const IC_SELECT: &str = "\u{E8B0}";
+pub const IC_MARKER: &str = "\u{E7E6}";
+pub const IC_PEN: &str = "\u{E76D}";
+pub const IC_TEXT: &str = "\u{E8D2}";
+pub const IC_ARROW: &str = "\u{E72A}";
+pub const IC_RECT: &str = "\u{E739}";
+pub const IC_ELLIPSE: &str = "\u{EA3A}";
+pub const IC_COVER: &str = "\u{E73B}";
+pub const IC_BLUR: &str = "\u{EB42}";
+pub const IC_UNDO: &str = "\u{E7A7}";
+pub const IC_REDO: &str = "\u{E7A6}";
+pub const IC_DELETE: &str = "\u{E74D}";
+pub const IC_SETTINGS: &str = "\u{E713}";
+pub const IC_FOLDER: &str = "\u{E838}";
+pub const IC_INFO: &str = "\u{E946}";
+pub const IC_LANG: &str = "\u{F2B7}";
+pub const IC_FIT: &str = "\u{E9A6}";
+pub const IC_ZOOM_IN: &str = "\u{E8A3}";
+pub const IC_ZOOM_OUT: &str = "\u{E71F}";
+pub const IC_HIDE: &str = "\u{E70D}";
+pub const IC_SHOW: &str = "\u{E70E}";
+pub const IC_POWER: &str = "\u{E7E8}";
+pub const IC_KEYBOARD: &str = "\u{E765}";
+pub const IC_PASTE: &str = "\u{E77F}";
+
+fn icon_family() -> FontFamily {
+    FontFamily::Name("icons".into())
+}
+
+/// Symbol + Text in einer Zeile.
+pub fn il(icon: &str, text: &str) -> WidgetText {
+    il_c(icon, text, INK)
+}
+
+pub fn il_c(icon: &str, text: &str, color: Color32) -> WidgetText {
+    let mut job = LayoutJob::default();
+    job.append(icon, 0.0, TextFormat { font_id: FontId::new(15.0, icon_family()), color, valign: Align::Center, ..Default::default() });
+    if !text.is_empty() {
+        job.append(text, 7.0, TextFormat { font_id: FontId::proportional(14.0), color, valign: Align::Center, ..Default::default() });
+    }
+    job.into()
+}
+
+fn icon_btn(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> egui::Response {
+    ui.add_enabled(enabled, Button::new(il(icon, "")).min_size(vec2(32.0, 30.0))).on_hover_text(tip)
+}
+
+fn heading(text: &str) -> RichText {
+    RichText::new(text).family(FontFamily::Name("strong".into())).size(17.0).color(INK)
+}
+
+fn vsep(ui: &mut Ui) {
+    ui.add_space(4.0);
+    let (r, _) = ui.allocate_exact_size(vec2(1.0, 22.0), Sense::hover());
+    ui.painter().rect_filled(r, 0.0, LINE);
+    ui.add_space(4.0);
+}
+
+fn primary(icon: &str, text: &str) -> Button<'static> {
+    Button::new(il_c(icon, text, Color32::WHITE)).fill(ACCENT)
+}
+
+pub fn setup_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    let fdir = PathBuf::from(windir).join("Fonts");
+    if let Ok(b) = std::fs::read(fdir.join("SegUIVar.ttf")).or_else(|_| std::fs::read(fdir.join("segoeui.ttf"))) {
+        fonts.font_data.insert("ui".into(), Arc::new(egui::FontData::from_owned(b)));
+        fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "ui".into());
+    }
+    let prop: Vec<String> = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let mut strong = prop.clone();
+    if let Ok(b) = std::fs::read(fdir.join("segoeuib.ttf")) {
+        fonts.font_data.insert("strong".into(), Arc::new(egui::FontData::from_owned(b)));
+        strong.insert(0, "strong".into());
+    }
+    fonts.families.insert(FontFamily::Name("strong".into()), strong);
+    let mut icons = prop.clone();
+    if let Ok(b) = std::fs::read(fdir.join("SegoeIcons.ttf")).or_else(|_| std::fs::read(fdir.join("segmdl2.ttf"))) {
+        fonts.font_data.insert("icons".into(), Arc::new(egui::FontData::from_owned(b)));
+        icons.insert(0, "icons".into());
+    }
+    fonts.families.insert(FontFamily::Name("icons".into()), icons);
+    // Anmerkungstext: dieselbe Schrift wie beim Einbrennen
+    let mut annot = prop.clone();
+    if let Some(b) = render::font_bytes() {
+        fonts.font_data.insert("annot".into(), Arc::new(egui::FontData::from_static(b)));
+        annot.insert(0, "annot".into());
+    }
+    fonts.families.insert(FontFamily::Name("annot".into()), annot);
+    if let Ok(b) = std::fs::read(fdir.join("seguisym.ttf")) {
+        fonts.font_data.insert("symbols".into(), Arc::new(egui::FontData::from_owned(b)));
+        fonts.families.entry(FontFamily::Proportional).or_default().push("symbols".into());
+    }
+    ctx.set_fonts(fonts);
+}
+
+pub fn setup_style(ctx: &egui::Context) {
+    ctx.set_theme(egui::Theme::Light);
+    ctx.style_mut_of(egui::Theme::Light, |s| {
+        s.spacing.item_spacing = vec2(6.0, 4.0);
+        s.spacing.button_padding = vec2(8.0, 5.0);
+        s.spacing.interact_size.y = 28.0;
+        s.spacing.menu_margin = Margin::same(6);
+        s.text_styles.insert(TextStyle::Body, FontId::proportional(14.0));
+        s.text_styles.insert(TextStyle::Button, FontId::proportional(14.0));
+        s.text_styles.insert(TextStyle::Small, FontId::proportional(12.0));
+        s.text_styles.insert(TextStyle::Heading, FontId::new(20.0, FontFamily::Name("strong".into())));
+
+        let v = &mut s.visuals;
+        v.panel_fill = CHROME;
+        v.window_fill = Color32::WHITE;
+        v.extreme_bg_color = Color32::WHITE;
+        v.faint_bg_color = RAIL;
+        v.hyperlink_color = ACCENT;
+        v.window_corner_radius = CornerRadius::same(10);
+        v.menu_corner_radius = CornerRadius::same(8);
+        v.window_stroke = Stroke::new(1.0, LINE);
+        v.selection.bg_fill = ACCENT_SOFT;
+        v.selection.stroke = Stroke::new(1.5, ACCENT);
+        v.text_cursor.stroke = Stroke::new(2.0, ACCENT);
+
+        let r6 = CornerRadius::same(6);
+        let w = &mut v.widgets;
+        w.noninteractive.fg_stroke = Stroke::new(1.0, INK);
+        w.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
+        w.noninteractive.corner_radius = r6;
+
+        w.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        w.inactive.bg_fill = SEGMENT;
+        w.inactive.bg_stroke = Stroke::NONE;
+        w.inactive.fg_stroke = Stroke::new(1.0, INK);
+        w.inactive.corner_radius = r6;
+
+        w.hovered.weak_bg_fill = HOVER;
+        w.hovered.bg_fill = HOVER;
+        w.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(205, 208, 214));
+        w.hovered.fg_stroke = Stroke::new(1.5, INK);
+        w.hovered.corner_radius = r6;
+        w.hovered.expansion = 0.0;
+
+        w.active.weak_bg_fill = LINE;
+        w.active.bg_fill = LINE;
+        w.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(190, 194, 201));
+        w.active.fg_stroke = Stroke::new(1.5, INK);
+        w.active.corner_radius = r6;
+        w.active.expansion = 0.0;
+
+        w.open.weak_bg_fill = HOVER;
+        w.open.bg_fill = HOVER;
+        w.open.corner_radius = r6;
+    });
+}
+
+// ===========================================================================
+
+impl App {
+    pub(super) fn toolbar(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        egui::Panel::top("toolbar").frame(Frame::new().fill(CHROME).inner_margin(Margin::symmetric(10, 7))).show(ui, |ui| {
+            let labels = ui.available_width() > 1340.0;
+            self.toolbar_labels = labels;
+            ui.horizontal(|ui| {
+                self.cat_menu(ui);
+                ui.add_space(2.0);
+                let lbl = |de: &'static str, en: &'static str| if labels { t(de, en) } else { "" };
+                if ui
+                    .add(primary(IC_CAMERA, lbl("Screenshot", "Screenshot")).min_size(vec2(32.0, 30.0)))
+                    .on_hover_text(format!("{} ({})", t("Neuer Screenshot", "New screenshot"), self.s.hotkey_capture.label()))
+                    .clicked()
+                {
+                    self.start_capture(&ctx, false);
+                }
+                if ui
+                    .add(Button::new(il(IC_SCROLL, lbl("Scrolling", "Scrolling"))).min_size(vec2(32.0, 30.0)))
+                    .on_hover_text(format!("{} ({})", t("Scrolling-Screenshot", "Scrolling screenshot"), self.s.hotkey_scroll.label()))
+                    .clicked()
+                {
+                    self.start_capture(&ctx, true);
+                }
+                vsep(ui);
+                let has_doc = self.doc.is_some();
+                if ui
+                    .add_enabled(has_doc, Button::new(il(IC_COPY, lbl("Kopieren", "Copy"))).min_size(vec2(32.0, 30.0)))
+                    .on_hover_text(t("Bild mit Anmerkungen in die Zwischenablage kopieren (Strg+C)", "Copy image with annotations to the clipboard (Ctrl+C)"))
+                    .clicked()
+                {
+                    self.copy();
+                }
+                if ui
+                    .add_enabled(has_doc, Button::new(il(IC_SAVE, lbl("Speichern", "Save"))).min_size(vec2(32.0, 30.0)))
+                    .on_hover_text(t("Als Bild speichern (Strg+S)", "Save as image (Ctrl+S)"))
+                    .clicked()
+                {
+                    self.save_as();
+                }
+                vsep(ui);
+                ui.add_enabled_ui(has_doc, |ui| {
+                    self.tool_segment(ui, labels);
+                    self.tool_options(ui);
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if icon_btn(ui, IC_SETTINGS, t("Einstellungen", "Settings"), true).clicked() {
+                        self.open_settings();
+                    }
+                    vsep(ui);
+                    if icon_btn(ui, IC_REDO, t("Wiederholen (Strg+Y)", "Redo (Ctrl+Y)"), !self.redo.is_empty()).clicked() {
+                        self.undo_redo(&ctx, false);
+                    }
+                    if icon_btn(ui, IC_UNDO, t("Rückgängig (Strg+Z)", "Undo (Ctrl+Z)"), !self.undo.is_empty()).clicked() {
+                        self.undo_redo(&ctx, true);
+                    }
+                    if let Some(id) = self.selected {
+                        if icon_btn(ui, IC_DELETE, t("Ausgewählte Anmerkung löschen (Entf)", "Delete selected annotation (Del)"), true).clicked() {
+                            self.delete_item(&ctx, id);
+                        }
+                    }
+                });
+            });
+        });
+    }
+
+    fn cat_menu(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let btn = match &self.logo {
+            Some(tex) => Button::image(egui::Image::new(tex).fit_to_exact_size(vec2(24.0, 24.0))),
+            None => Button::new(il("\u{E700}", "")),
+        };
+        egui::containers::menu::MenuButton::from_button(btn.min_size(vec2(36.0, 30.0)))
+            .ui(ui, |ui| {
+                ui.set_min_width(260.0);
+                if ui.button(il(IC_CAMERA, &format!("{}   ({})", t("Screenshot", "Screenshot"), self.s.hotkey_capture.label()))).clicked() {
+                    ui.close();
+                    self.start_capture(&ctx, false);
+                }
+                if ui.button(il(IC_SCROLL, &format!("{}   ({})", t("Scrolling-Screenshot", "Scrolling screenshot"), self.s.hotkey_scroll.label()))).clicked() {
+                    ui.close();
+                    self.start_capture(&ctx, true);
+                }
+                ui.separator();
+                if ui.button(il(IC_OPEN, t("Bild öffnen …", "Open image …"))).clicked() {
+                    ui.close();
+                    self.dialog_open(&ctx);
+                }
+                if ui.button(il(IC_PASTE, t("Bild aus Zwischenablage einfügen", "Paste image from clipboard"))).clicked() {
+                    ui.close();
+                    self.paste_image(&ctx);
+                }
+                ui.add_enabled_ui(self.doc.is_some(), |ui| {
+                    if ui.button(il(IC_COPY, t("Kopieren", "Copy"))).clicked() {
+                        ui.close();
+                        self.copy();
+                    }
+                    if ui.button(il(IC_SAVE, t("Speichern unter …", "Save as …"))).clicked() {
+                        ui.close();
+                        self.save_as();
+                    }
+                });
+                if ui.button(il(IC_FOLDER, t("Verlaufsordner öffnen", "Open history folder"))).clicked() {
+                    ui.close();
+                    let _ = std::fs::create_dir_all(history::dir());
+                    winsys::shell_open(&history::dir().display().to_string());
+                }
+                ui.separator();
+                if ui.button(il(IC_SETTINGS, t("Einstellungen …", "Settings …"))).clicked() {
+                    ui.close();
+                    self.open_settings();
+                }
+                ui.menu_button(il(IC_LANG, t("Sprache", "Language")), |ui| {
+                    let cur = i18n::get();
+                    if ui.add(Button::selectable(cur == Lang::De, "Deutsch")).clicked() {
+                        self.lang_switch(Lang::De);
+                        ui.close();
+                    }
+                    if ui.add(Button::selectable(cur == Lang::En, "English")).clicked() {
+                        self.lang_switch(Lang::En);
+                        ui.close();
+                    }
+                });
+                if ui.button(il(IC_INFO, t("Über SpeedyCapture", "About SpeedyCapture"))).clicked() {
+                    ui.close();
+                    self.about_open = true;
+                }
+                ui.separator();
+                if ui.button(il(IC_HIDE, t("In den Hintergrund", "Send to background"))).on_hover_text(t("Fenster schließen – SpeedyCapture bleibt im Tray aktiv", "Close the window – SpeedyCapture stays active in the tray")).clicked() {
+                    ui.close();
+                    self.hide_window(&ctx);
+                }
+                if ui.button(il(IC_POWER, t("Beenden", "Quit"))).clicked() {
+                    ui.close();
+                    self.quit(&ctx);
+                }
+            })
+            .0
+            .on_hover_text(t("Menü", "Menu"));
+    }
+
+    fn tool_segment(&mut self, ui: &mut Ui, labels: bool) {
+        let tools: [(Tool, &str, &str, &str, &str); 9] = [
+            (Tool::Select, IC_SELECT, "Auswählen", "Select", "V"),
+            (Tool::Marker, IC_MARKER, "Markieren", "Highlight", "M"),
+            (Tool::Pen, IC_PEN, "Stift", "Pen", "P"),
+            (Tool::Text, IC_TEXT, "Text", "Text", "T"),
+            (Tool::Arrow, IC_ARROW, "Pfeil", "Arrow", "A"),
+            (Tool::Rect, IC_RECT, "Box", "Box", "R"),
+            (Tool::Ellipse, IC_ELLIPSE, "Rund", "Round", "E"),
+            (Tool::Cover, IC_COVER, "Überdecken", "Cover", "D"),
+            (Tool::Blur, IC_BLUR, "Weichzeichnen", "Blur", "B"),
+        ];
+        Frame::new().fill(SEGMENT).corner_radius(8).inner_margin(Margin::same(3)).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (tool, ic, de, en, key) in tools {
+                let sel = self.tool == tool;
+                let col = if sel { Color32::WHITE } else { INK };
+                let label = if labels && matches!(tool, Tool::Select | Tool::Marker | Tool::Text | Tool::Arrow) { t(de, en) } else { "" };
+                let b = Button::new(il_c(ic, label, col)).fill(if sel { ACCENT } else { Color32::TRANSPARENT }).min_size(vec2(32.0, 26.0));
+                let tip = match tool {
+                    Tool::Ellipse => t("Runde Box (Ellipse)", "Round box (ellipse)").to_string(),
+                    Tool::Rect => t("Eckige Box", "Square box").to_string(),
+                    _ => t(de, en).to_string(),
+                };
+                if ui.add(b).on_hover_text(format!("{tip} ({key})")).clicked() {
+                    self.finish_editing();
+                    self.tool = tool;
+                    if tool != Tool::Select {
+                        self.selected = None;
+                    }
+                }
+            }
+        });
+    }
+
+    /// Farbpunkte: runde Swatches, das gewählte mit Ring.
+    fn color_dots(ui: &mut Ui, colors: &[(&'static str, &'static str, [u8; 4])], current: &mut usize) -> bool {
+        let mut changed = false;
+        ui.spacing_mut().item_spacing.x = 1.0;
+        for (i, (de, en, c)) in colors.iter().enumerate() {
+            let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 26.0), Sense::click());
+            let sel = *current == i;
+            let center = rect.center();
+            if sel {
+                ui.painter().circle_stroke(center, 9.5, Stroke::new(2.0, ACCENT));
+            } else if resp.hovered() {
+                ui.painter().circle_stroke(center, 9.5, Stroke::new(1.0, MUTED));
+            }
+            ui.painter().circle_filled(center, 6.5, color32(*c));
+            ui.painter().circle_stroke(center, 6.5, Stroke::new(1.0, Color32::from_black_alpha(45)));
+            if resp.on_hover_text(t(de, en)).clicked() {
+                *current = i;
+                changed = true;
+            }
+        }
+        ui.spacing_mut().item_spacing.x = 6.0;
+        changed
+    }
+
+    fn tool_options(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let sel_item = self.selected.and_then(|id| self.item(id)).cloned();
+        let tool = sel_item.as_ref().map(Self::tool_of).unwrap_or(self.tool);
+        if tool == Tool::Select {
+            return;
+        }
+        vsep(ui);
+        let find = |list: &[(&str, &str, [u8; 4])], c: [u8; 4]| list.iter().position(|x| x.2 == c);
+        match tool {
+            Tool::Marker => {
+                let mut c = sel_item.as_ref().and_then(|i| find(&items::MARKER_COLORS, i.color)).unwrap_or(self.s.hl_color);
+                if Self::color_dots(ui, &items::MARKER_COLORS, &mut c) {
+                    self.s.hl_color = c;
+                    self.apply_to_selected(&ctx, |i| i.color = items::MARKER_COLORS[c].2);
+                }
+                let mut w = sel_item.as_ref().map(|i| i.width).unwrap_or(self.s.hl_width);
+                if ui.add(egui::DragValue::new(&mut w).range(4.0..=80.0).speed(0.3).suffix(" px")).on_hover_text(t("Breite", "Width")).changed() {
+                    self.s.hl_width = w;
+                    self.apply_to_selected(&ctx, |i| i.width = w);
+                }
+            }
+            Tool::Cover => {
+                let mut c = sel_item.as_ref().and_then(|i| find(&items::COVER_COLORS, i.color)).unwrap_or(self.s.cover_color);
+                if Self::color_dots(ui, &items::COVER_COLORS, &mut c) {
+                    self.s.cover_color = c;
+                    self.apply_to_selected(&ctx, |i| i.color = items::COVER_COLORS[c].2);
+                }
+            }
+            Tool::Blur => {
+                let mut s = match sel_item.as_ref().map(|i| &i.kind) {
+                    Some(Kind::Blur { strength, .. }) => *strength,
+                    _ => self.s.blur,
+                };
+                ui.label(RichText::new(t("Stärke", "Strength")).color(MUTED));
+                if ui.add(egui::Slider::new(&mut s, 2.0..=40.0).show_value(false)).changed() {
+                    self.s.blur = s;
+                    self.apply_to_selected(&ctx, |i| {
+                        if let Kind::Blur { strength, .. } = &mut i.kind {
+                            *strength = s;
+                        }
+                    });
+                }
+            }
+            _ => {
+                let mut c = sel_item.as_ref().and_then(|i| find(&items::COLORS, i.color)).unwrap_or(self.s.color);
+                if Self::color_dots(ui, &items::COLORS, &mut c) {
+                    self.s.color = c;
+                    self.apply_to_selected(&ctx, |i| i.color = items::COLORS[c].2);
+                }
+                if tool == Tool::Text {
+                    let (mut size, mut boxed) = match sel_item.as_ref().map(|i| &i.kind) {
+                        Some(Kind::Text { size, boxed, .. }) => (*size, *boxed),
+                        _ => (self.s.text_size, self.s.text_boxed),
+                    };
+                    if ui.add(egui::DragValue::new(&mut size).range(8.0..=160.0).speed(0.3).suffix(" px")).on_hover_text(t("Schriftgröße", "Font size")).changed() {
+                        self.s.text_size = size;
+                        self.apply_to_selected(&ctx, |i| {
+                            if let Kind::Text { size: s, .. } = &mut i.kind {
+                                *s = size;
+                            }
+                        });
+                    }
+                    if ui.add(Button::selectable(boxed, il(IC_RECT, t("Box", "Box")))).on_hover_text(t("Text in weißer Box mit farbigem Rahmen", "Text in a white box with a coloured border")).clicked() {
+                        boxed = !boxed;
+                        self.s.text_boxed = boxed;
+                        self.apply_to_selected(&ctx, |i| {
+                            if let Kind::Text { boxed: b, .. } = &mut i.kind {
+                                *b = boxed;
+                            }
+                        });
+                    }
+                } else {
+                    let mut w = sel_item.as_ref().map(|i| i.width).unwrap_or(self.s.width);
+                    if ui.add(egui::DragValue::new(&mut w).range(1.0..=40.0).speed(0.1).suffix(" px")).on_hover_text(t("Strichstärke", "Stroke width")).changed() {
+                        self.s.width = w;
+                        self.apply_to_selected(&ctx, |i| i.width = w);
+                    }
+                    if tool == Tool::Rect {
+                        let mut r = match sel_item.as_ref().map(|i| &i.kind) {
+                            Some(Kind::Rect { rounded, .. }) => *rounded,
+                            _ => self.s.rounded,
+                        };
+                        if ui.add(Button::selectable(r, t("Abgerundet", "Rounded"))).on_hover_text(t("Abgerundete Ecken", "Rounded corners")).clicked() {
+                            r = !r;
+                            self.s.rounded = r;
+                            self.apply_to_selected(&ctx, |i| {
+                                if let Kind::Rect { rounded, .. } = &mut i.kind {
+                                    *rounded = r;
+                                }
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn status_bar(&mut self, ui: &mut Ui) {
+        egui::Panel::bottom("status").frame(Frame::new().fill(CHROME).inner_margin(Margin::symmetric(10, 3))).show(ui, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.doc.is_some() {
+                    self.zoom_controls(ui);
+                    ui.add_space(8.0);
+                }
+                let (ic, tip) = if self.s.hide_recent {
+                    (IC_SHOW, t("Letzte Screenshots einblenden", "Show recent screenshots"))
+                } else {
+                    (IC_HIDE, t("Letzte Screenshots ausblenden", "Hide recent screenshots"))
+                };
+                if ui.add(Button::new(il(ic, "")).min_size(vec2(26.0, 22.0))).on_hover_text(tip).clicked() {
+                    self.s.hide_recent = !self.s.hide_recent;
+                }
+                if !self.status.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(&self.status).color(MUTED).size(12.0)).truncate());
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if let Some(d) = &self.doc {
+                        ui.label(RichText::new(&d.name).color(INK).size(12.5));
+                        ui.label(RichText::new(format!("{} × {} px", d.base.width(), d.base.height())).color(MUTED).size(12.0));
+                        ui.add_space(10.0);
+                        ui.add(egui::Label::new(RichText::new(self.tool.hint()).color(MUTED).size(12.0)).truncate());
+                    } else {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {}   ·   {}: {}",
+                                t("Screenshot", "Screenshot"),
+                                self.s.hotkey_capture.label(),
+                                t("Scrolling", "Scrolling"),
+                                self.s.hotkey_scroll.label()
+                            ))
+                            .color(MUTED)
+                            .size(12.0),
+                        );
+                    }
+                });
+            });
+        });
+    }
+
+    fn zoom_controls(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if ui.add(Button::new(il(IC_ZOOM_IN, "")).min_size(vec2(26.0, 22.0))).on_hover_text(t("Vergrößern (Strg++)", "Zoom in (Ctrl++)")).clicked() {
+            self.set_zoom(self.zoom * 1.25, None);
+        }
+        let pct = format!("{:.0} %", self.zoom * 100.0);
+        if ui.add(Button::new(RichText::new(pct).size(12.5)).min_size(vec2(56.0, 22.0))).on_hover_text(t("Originalgröße (Strg+1)", "Actual size (Ctrl+1)")).clicked() {
+            self.set_zoom(1.0, None);
+        }
+        if ui.add(Button::new(il(IC_ZOOM_OUT, "")).min_size(vec2(26.0, 22.0))).on_hover_text(t("Verkleinern (Strg+-)", "Zoom out (Ctrl+-)")).clicked() {
+            self.set_zoom(self.zoom / 1.25, None);
+        }
+        if ui.add(Button::selectable(self.fit, il(IC_FIT, t("Einpassen", "Fit"))).min_size(vec2(0.0, 22.0))).on_hover_text(t("An Fenster anpassen (Strg+0)", "Fit to window (Ctrl+0)")).clicked() {
+            self.fit = true;
+        }
+        ui.spacing_mut().item_spacing.x = 6.0;
+    }
+
+    /// Unten: die letzten Screenshots
+    pub(super) fn recent_bar(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let mut open: Option<String> = None;
+        let mut delete: Option<String> = None;
+        let mut copy: Option<String> = None;
+        let mut save: Option<String> = None;
+        let mut show: Option<String> = None;
+        egui::Panel::bottom("recent")
+            .exact_size(118.0)
+            .frame(Frame::new().fill(RAIL).inner_margin(Margin::symmetric(10, 8)))
+            .show(ui, |ui| {
+                if self.history.is_empty() {
+                    ui.centered_and_justified(|ui| {
+                        ui.label(RichText::new(t("Hier erscheinen deine letzten Screenshots.", "Your recent screenshots will appear here.")).color(MUTED));
+                    });
+                    return;
+                }
+                let cur = self.doc.as_ref().and_then(|d| d.id.clone());
+                let ids = self.history.clone();
+                let mut budget = 4;
+                egui::ScrollArea::horizontal().id_salt("recent_scroll").auto_shrink(false).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        for id in &ids {
+                            let (rect, resp) = ui.allocate_exact_size(vec2(150.0, 98.0), Sense::click());
+                            if !ui.is_rect_visible(rect) {
+                                continue;
+                            }
+                            let img_box = Rect::from_min_size(rect.min, vec2(150.0, 80.0));
+                            let active = cur.as_deref() == Some(id.as_str());
+                            let p = ui.painter();
+                            if active {
+                                p.rect_filled(img_box.expand(4.0), 7.0, ACCENT);
+                            } else if resp.hovered() {
+                                p.rect_filled(img_box.expand(4.0), 7.0, LINE);
+                            }
+                            let tex = self.thumb(&ctx, id, &mut budget);
+                            let p = ui.painter();
+                            match tex.and_then(|t| self.thumbs.get(id).and_then(|o| o.as_ref()).map(|h| (t, h.size_vec2()))) {
+                                Some((tid, size)) => {
+                                    let s = (img_box.width() / size.x).min(img_box.height() / size.y);
+                                    let r = Rect::from_center_size(img_box.center(), size * s);
+                                    p.rect_filled(r.translate(vec2(0.0, 1.5)), 2.0, Color32::from_black_alpha(30));
+                                    p.image(tid, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                                }
+                                None => {
+                                    p.rect_filled(img_box.shrink(6.0), 3.0, Color32::WHITE);
+                                }
+                            }
+                            p.text(
+                                pos2(rect.center().x, rect.max.y - 7.0),
+                                Align2::CENTER_CENTER,
+                                history::label(id),
+                                FontId::proportional(11.5),
+                                if active { ACCENT_DARK } else { MUTED },
+                            );
+                            if resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if resp.clicked() {
+                                open = Some(id.clone());
+                            }
+                            resp.context_menu(|ui| {
+                                ui.set_min_width(200.0);
+                                if ui.button(il(IC_OPEN, t("Öffnen", "Open"))).clicked() {
+                                    open = Some(id.clone());
+                                    ui.close();
+                                }
+                                if ui.button(il(IC_COPY, t("Kopieren", "Copy"))).clicked() {
+                                    copy = Some(id.clone());
+                                    ui.close();
+                                }
+                                if ui.button(il(IC_SAVE, t("Speichern unter …", "Save as …"))).clicked() {
+                                    save = Some(id.clone());
+                                    ui.close();
+                                }
+                                if ui.button(il(IC_FOLDER, t("Im Ordner zeigen", "Show in folder"))).clicked() {
+                                    show = Some(id.clone());
+                                    ui.close();
+                                }
+                                ui.separator();
+                                if ui.button(il_c(IC_DELETE, t("Löschen", "Delete"), RED)).clicked() {
+                                    delete = Some(id.clone());
+                                    ui.close();
+                                }
+                            });
+                        }
+                    });
+                });
+            });
+        if let Some(id) = open {
+            self.open_history(&ctx, &id);
+        }
+        if let Some(id) = copy {
+            self.open_history(&ctx, &id);
+            self.copy();
+        }
+        if let Some(id) = save {
+            self.open_history(&ctx, &id);
+            self.save_as();
+        }
+        if let Some(id) = show {
+            winsys::show_in_folder(&history::png_path(&id));
+        }
+        if let Some(id) = delete {
+            self.delete_history(&ctx, &id);
+        }
+    }
+
+    pub(super) fn welcome(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        ui.vertical_centered(|ui| {
+            ui.add_space((ui.available_height() * 0.16).max(24.0));
+            if let Some(tex) = &self.logo {
+                ui.add(egui::Image::new(tex).fit_to_exact_size(vec2(112.0, 112.0)));
+            }
+            ui.add_space(10.0);
+            ui.label(RichText::new("SpeedyCapture").family(FontFamily::Name("strong".into())).size(30.0).color(INK));
+            ui.label(RichText::new(t("Bildschirm aufnehmen, markieren und teilen.", "Capture, annotate and share your screen.")).size(15.0).color(MUTED));
+            ui.add_space(22.0);
+            ui.horizontal(|ui| {
+                let w = 3.0 * 220.0 + 2.0 * 12.0;
+                ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
+                if ui.add(primary(IC_CAMERA, t("Screenshot", "Screenshot")).min_size(vec2(220.0, 46.0))).clicked() {
+                    self.start_capture(&ctx, false);
+                }
+                ui.add_space(6.0);
+                let outline = |b: Button<'static>| b.fill(Color32::WHITE).stroke(Stroke::new(1.0, LINE)).min_size(vec2(220.0, 46.0));
+                if ui.add(outline(Button::new(il(IC_SCROLL, t("Scrolling-Screenshot", "Scrolling screenshot"))))).clicked() {
+                    self.start_capture(&ctx, true);
+                }
+                ui.add_space(6.0);
+                if ui.add(outline(Button::new(il(IC_OPEN, t("Bild öffnen", "Open image"))))).clicked() {
+                    self.dialog_open(&ctx);
+                }
+            });
+            ui.add_space(14.0);
+            ui.label(
+                RichText::new(format!(
+                    "{} {}  ·  {} {}",
+                    self.s.hotkey_capture.label(),
+                    t("für einen Screenshot", "for a screenshot"),
+                    self.s.hotkey_scroll.label(),
+                    t("für einen Scrolling-Screenshot", "for a scrolling screenshot"),
+                ))
+                .color(MUTED)
+                .size(12.5),
+            );
+            ui.label(RichText::new(t("SpeedyCapture läuft im Hintergrund weiter, wenn du dieses Fenster schließt.", "SpeedyCapture keeps running in the background when you close this window.")).color(MUTED).size(12.5));
+        });
+    }
+
+    // -----------------------------------------------------------------------
+    // Dialoge
+
+    pub(super) fn dialogs(&mut self, ctx: &egui::Context) {
+        if let Some(e) = self.error.clone() {
+            let mut close = false;
+            egui::Modal::new(Id::unique("error")).show(ctx, |ui| {
+                ui.set_max_width(440.0);
+                ui.label(heading(t("Das hat nicht geklappt", "That didn't work")));
+                ui.add_space(6.0);
+                ui.label(e);
+                ui.add_space(12.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.add(Button::new(RichText::new("OK").color(Color32::WHITE)).fill(ACCENT).min_size(vec2(80.0, 30.0))).clicked()
+                        || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape))
+                    {
+                        close = true;
+                    }
+                });
+            });
+            if close {
+                self.error = None;
+            }
+        }
+        if self.about_open {
+            let mut close = false;
+            egui::Modal::new(Id::unique("about")).show(ctx, |ui| {
+                ui.set_width(360.0);
+                ui.vertical_centered(|ui| {
+                    if let Some(tex) = &self.logo {
+                        ui.add(egui::Image::new(tex).fit_to_exact_size(vec2(84.0, 84.0)));
+                    }
+                    ui.label(RichText::new("SpeedyCapture").family(FontFamily::Name("strong".into())).size(22.0).color(INK));
+                    ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(MUTED));
+                    ui.add_space(6.0);
+                    ui.label(t("Schnelle Bildschirmaufnahmen mit Editor – geschrieben in Rust.", "Fast screen captures with an editor – written in Rust."));
+                    ui.add_space(10.0);
+                    if ui.add(Button::new(RichText::new("OK").color(Color32::WHITE)).fill(ACCENT).min_size(vec2(80.0, 30.0))).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        close = true;
+                    }
+                });
+            });
+            if close {
+                self.about_open = false;
+            }
+        }
+        if self.settings_open {
+            self.settings_dialog(ctx);
+        }
+    }
+
+    fn hotkey_row(&mut self, ui: &mut Ui, which: u8, label: &str) {
+        ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(vec2(170.0, 26.0), Layout::left_to_right(Align::Center), |ui| {
+                ui.set_min_width(170.0);
+                ui.label(label);
+            });
+            let hk = if which == 0 { self.s.hotkey_capture } else { self.s.hotkey_scroll };
+            let recording = self.recording == Some(which);
+            let text = if recording { t("Taste drücken … (Esc: abbrechen)", "Press a key … (Esc: cancel)").to_string() } else { hk.label() };
+            Frame::new().fill(if recording { ACCENT_SOFT } else { Color32::WHITE }).stroke(Stroke::new(1.0, if recording { ACCENT } else { LINE })).corner_radius(6).inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
+                ui.set_min_width(170.0);
+                ui.label(RichText::new(text).color(INK).family(FontFamily::Name("strong".into())).size(13.5));
+            });
+            if !recording && ui.add_enabled(self.recording.is_none(), Button::new(il(IC_KEYBOARD, t("Ändern", "Change")))).clicked() {
+                self.recording = Some(which);
+                hook::set_route(hook::Route::Record);
+            }
+        });
+    }
+
+    fn settings_dialog(&mut self, ctx: &egui::Context) {
+        let mut close = false;
+        egui::Modal::new(Id::unique("settings")).show(ctx, |ui| {
+            ui.set_width(520.0);
+            ui.label(heading(t("Einstellungen", "Settings")));
+            ui.add_space(10.0);
+
+            ui.label(RichText::new(t("Tastenkürzel", "Shortcuts")).color(ACCENT_DARK).family(FontFamily::Name("strong".into())));
+            self.hotkey_row(ui, 0, t("Screenshot", "Screenshot"));
+            self.hotkey_row(ui, 1, t("Scrolling-Screenshot", "Scrolling screenshot"));
+            let mut snip = self.snip_key;
+            if ui
+                .checkbox(&mut snip, t("Druck-Taste öffnet das Windows-Snipping-Tool", "Print Screen opens the Windows Snipping Tool"))
+                .on_hover_text(t(
+                    "Ausgeschaltet bekommt SpeedyCapture die Druck-Taste. Die Änderung wirkt unter Umständen erst nach einer Neuanmeldung.",
+                    "When off, SpeedyCapture gets the Print Screen key. The change may only take effect after signing in again.",
+                ))
+                .changed()
+            {
+                if winsys::set_snipping_print_key(snip) {
+                    self.snip_key = snip;
+                }
+            }
+            ui.add_space(10.0);
+
+            ui.label(RichText::new(t("Nach der Aufnahme", "After capturing")).color(ACCENT_DARK).family(FontFamily::Name("strong".into())));
+            ui.checkbox(&mut self.s.copy_after_capture, t("In die Zwischenablage kopieren", "Copy to the clipboard"));
+            ui.checkbox(&mut self.s.open_editor_after_capture, t("Editor öffnen", "Open the editor"));
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.s.autosave, t("Automatisch speichern in", "Save automatically to"));
+                let dir = self.s.autosave_dir.clone().unwrap_or_else(|| winsys::pictures_dir().join("Screenshots"));
+                let shown = dir.display().to_string();
+                if ui.add(Button::new(il(IC_FOLDER, &shown)).truncate()).on_hover_text(t("Ordner wählen", "Choose folder")).clicked() {
+                    if let Some(p) = rfd::FileDialog::new().set_directory(&dir).pick_folder() {
+                        self.s.autosave_dir = Some(p);
+                        self.s.autosave = true;
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(24.0);
+                ui.label(RichText::new(t("Format", "Format")).color(MUTED));
+                ui.selectable_value(&mut self.s.autosave_format, settings::Format::Png, "PNG");
+                ui.selectable_value(&mut self.s.autosave_format, settings::Format::Jpg, "JPG");
+            });
+            ui.add_space(10.0);
+
+            ui.label(RichText::new(t("Allgemein", "General")).color(ACCENT_DARK).family(FontFamily::Name("strong".into())));
+            let mut auto = self.autostart;
+            if ui.checkbox(&mut auto, t("Mit Windows starten (im Hintergrund)", "Start with Windows (in the background)")).changed() && winsys::set_autostart(auto) {
+                self.autostart = auto;
+            }
+            ui.checkbox(&mut self.s.window_snap, t("Auswahl rastet an Fenstern ein", "Selection snaps to windows"));
+            ui.horizontal(|ui| {
+                ui.label(t("Verlauf: höchstens", "History: at most"));
+                ui.add(egui::DragValue::new(&mut self.s.history_max).range(5..=500).speed(0.5));
+                ui.label(t("Screenshots", "screenshots"));
+            });
+            ui.add_space(14.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.add(Button::new(RichText::new(t("Fertig", "Done")).color(Color32::WHITE)).fill(ACCENT).min_size(vec2(90.0, 30.0))).clicked()
+                    || (self.recording.is_none() && ui.input(|i| i.key_pressed(Key::Escape)))
+                {
+                    close = true;
+                }
+            });
+        });
+        if close {
+            if self.recording.is_some() {
+                hook::set_route(hook::Route::Hotkeys);
+                self.recording = None;
+            }
+            self.settings_open = false;
+        }
+    }
+}

@@ -1,0 +1,93 @@
+# SpeedyCapture
+
+Schnelle Bildschirmaufnahmen mit Editor für Windows – geschrieben in Rust (egui + Win32/GDI), im Stil von
+SpeedyPDF mit türkiser Akzentfarbe. Deutsch und Englisch (folgt der Windows-Sprache, umschaltbar im Katzen-Menü).
+
+## Bedienung
+
+| Taste | Aktion |
+|---|---|
+| **Druck** | Screenshot: Bereich aufziehen oder Fenster anklicken |
+| **Umschalt+Druck** | Scrolling-Screenshot |
+
+Beide Kürzel sind in den Einstellungen änderbar (⚙ → „Ändern“, dann die gewünschte Taste drücken).
+
+SpeedyCapture läuft im Hintergrund mit Tray-Symbol (Rechtsklick: Screenshot, Scrolling-Screenshot, Editor
+öffnen, Verlaufsordner, Mit Windows starten, Einstellungen, Beenden; Linksklick: Editor). Das Schließen des
+Editorfensters beendet das Programm nicht.
+
+### Aufnahme
+
+- Der Bildschirm wird eingefroren und abgedunkelt; das Fenster unter der Maus wird hervorgehoben –
+  **ein Klick übernimmt das ganze Fenster** (magnetisch), Strg wählt stattdessen den Fensterteil
+  (z. B. nur den Inhaltsbereich eines Browsers).
+- Beim Aufziehen rasten die Kanten an Fenster- und Bildschirmkanten ein (Alt: ohne Einrasten).
+- Danach lässt sich der Bereich an **acht Griffen anpassen** oder verschieben (auch per Pfeiltasten,
+  Umschalt+Pfeil ändert die Größe, Strg+A = alle Bildschirme).
+- Knopfleiste: **Bearbeiten** (Editor), **Kopieren**, **Speichern**, ✕. Enter = Standardaktion,
+  Strg+C / Strg+S, Doppelklick = übernehmen, Esc oder Rechtsklick = abbrechen.
+
+### Scrolling-Screenshot
+
+Bereich wählen (standardmäßig rastet die Auswahl auf den scrollbaren Inhaltsbereich ein), „Scrollen starten“ –
+SpeedyCapture scrollt per Mausrad automatisch weiter und setzt die Bilder zusammen. Feststehende Kopf- und
+Fußzeilen werden erkannt und nur einmal übernommen. Am Ende hört es von selbst auf; vorher mit **Enter/Fertig**
+beenden oder mit **Esc** abbrechen. Maus aus dem Bereich bewegen = pausieren.
+
+### Editor
+
+- Werkzeuge: Auswählen (V), **Markieren** (M, Textmarker), **Stift** (P), **Textbox** (T), **Pfeil** (A),
+  **Box eckig** (R, optional abgerundet), **Box rund** (E), **Überdecken** (D), **Weichzeichnen** (B)
+- Farben, Strichstärke, Schriftgröße; Umschalt beim Zeichnen: gerade Linie / 15°-Pfeil / Quadrat / Kreis
+- Anmerkungen bleiben bearbeitbar: anklicken, verschieben, an den Griffen ändern, Entf löscht
+- Rückgängig/Wiederholen (Strg+Z / Strg+Y), Zoom (Strg+Mausrad, Strg+0 einpassen, Strg+1 = 100 %)
+- **Kopieren** (Strg+C) als Bild in die Zwischenablage, **Speichern** (Strg+S) als PNG/JPG/BMP/WebP
+- Unten die **letzten Screenshots** (Rechtsklick: Kopieren, Speichern unter, Im Ordner zeigen, Löschen)
+- Bild öffnen (Strg+O), Drag & Drop, Bild aus der Zwischenablage einfügen (Strg+V)
+
+### Einstellungen
+
+Tastenkürzel, Druck-Taste vom Windows-Snipping-Tool lösen, nach der Aufnahme kopieren / Editor öffnen /
+automatisch speichern (Ordner, PNG/JPG), mit Windows starten, Einrasten an Fenstern, Größe des Verlaufs.
+
+Beim ersten Start übernimmt SpeedyCapture die Druck-Taste (Windows-Einstellung „Druck-Taste zum Öffnen des
+Bildschirmausschnitts verwenden“ wird ausgeschaltet; der Deinstaller stellt den Windows-Standard wieder her).
+
+## Daten
+
+- Einstellungen: `%APPDATA%\SpeedyCapture\settings.json`
+- Verlauf: `%LOCALAPPDATA%\SpeedyCapture\Verlauf` (`<id>.png` Original, `<id>.json` Anmerkungen,
+  `<id>.thumb.png` Vorschau)
+
+## Bauen
+
+Voraussetzungen: Rust (MSVC), Visual Studio Build Tools (C++), Inno Setup 6.
+
+```powershell
+.\build-installer.ps1        # Tests + Release + dist\SpeedyCapture-Setup-<version>.exe
+cargo run                    # Entwicklung
+cargo run -- --background    # wie beim Autostart: nur Tray
+cargo test                   # Tests für das Zusammensetzen der Scrolling-Screenshots
+```
+
+Kommandozeile: `--capture`, `--scroll`, `--settings`, `--background`; läuft SpeedyCapture schon, wird der
+Befehl an die laufende Instanz weitergegeben.
+
+Icon neu erzeugen (aus `assets/speedycapture.svg`): `cd tools/mkicon; cargo run --release`
+
+## Aufbau
+
+| Datei | Inhalt |
+|---|---|
+| `src/main.rs` | Start, Einzelinstanz, Kommandozeile |
+| `src/hook.rs` | globaler Tastatur-Hook (eigener Thread) |
+| `src/tray.rs` | Tray-Symbol, Menü, Aufnahmeabläufe |
+| `src/overlay.rs` | Auswahl-Overlay (Win32/GDI): Einrasten, Griffe, Knopfleiste |
+| `src/scroll.rs`, `src/stitch.rs` | Scrolling-Aufnahme und Zusammensetzen |
+| `src/capture.rs` | Bildschirm abgreifen, Fenster- und Monitorliste |
+| `src/render.rs` | Anmerkungen einbrennen (tiny-skia, ab_glyph) |
+| `src/app.rs`, `src/app/ui.rs` | Editor (egui) |
+| `src/history.rs` | Verlauf der letzten Screenshots |
+
+Hinweis: winit meldet die Tastatur für „Raw Input“ an; solange das Editorfenster den Fokus hat, ruft Windows
+dann keine globalen Tastatur-Hooks auf. `winsys::drop_raw_keyboard()` meldet sie deshalb wieder ab.
