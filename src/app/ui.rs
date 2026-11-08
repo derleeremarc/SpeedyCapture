@@ -363,6 +363,34 @@ impl App {
         });
     }
 
+    /// Größe: Zahlenfeld plus schmaler Schieberegler (wie in SpeedyPDF). Der Regler
+    /// deckt den üblichen Bereich logarithmisch ab, größere Werte gehen über das Zahlenfeld.
+    fn size_input(
+        ui: &mut Ui,
+        v: &mut f32,
+        field: std::ops::RangeInclusive<f32>,
+        slider: std::ops::RangeInclusive<f32>,
+        step: f64,
+        tip: &str,
+    ) -> bool {
+        let speed = if step < 1.0 { 0.1 } else { 0.3 };
+        let mut changed = ui.add(egui::DragValue::new(v).range(field).speed(speed).suffix(" px")).on_hover_text(tip).changed();
+        changed |= ui
+            .scope(|ui| {
+                ui.spacing_mut().slider_width = 96.0;
+                let s = egui::Slider::new(v, slider)
+                    .logarithmic(true)
+                    .step_by(step)
+                    .clamping(egui::SliderClamping::Edits)
+                    .show_value(false);
+                ui.add(s)
+            })
+            .inner
+            .on_hover_text(tip)
+            .changed();
+        changed
+    }
+
     /// Farbpunkte: runde Swatches, das gewählte mit Ring.
     fn color_dots(ui: &mut Ui, colors: &[(&'static str, &'static str, [u8; 4])], current: &mut usize) -> bool {
         let mut changed = false;
@@ -404,7 +432,7 @@ impl App {
                     self.apply_to_selected(&ctx, |i| i.color = items::MARKER_COLORS[c].2);
                 }
                 let mut w = sel_item.as_ref().map(|i| i.width).unwrap_or(self.s.hl_width);
-                if ui.add(egui::DragValue::new(&mut w).range(4.0..=80.0).speed(0.3).suffix(" px")).on_hover_text(t("Breite", "Width")).changed() {
+                if Self::size_input(ui, &mut w, 4.0..=80.0, 6.0..=60.0, 1.0, t("Breite", "Width")) {
                     self.s.hl_width = w;
                     self.apply_to_selected(&ctx, |i| i.width = w);
                 }
@@ -442,7 +470,7 @@ impl App {
                         Some(Kind::Text { size, boxed, .. }) => (*size, *boxed),
                         _ => (self.s.text_size, self.s.text_boxed),
                     };
-                    if ui.add(egui::DragValue::new(&mut size).range(8.0..=160.0).speed(0.3).suffix(" px")).on_hover_text(t("Schriftgröße", "Font size")).changed() {
+                    if Self::size_input(ui, &mut size, 8.0..=160.0, 10.0..=96.0, 1.0, t("Schriftgröße", "Font size")) {
                         self.s.text_size = size;
                         self.apply_to_selected(&ctx, |i| {
                             if let Kind::Text { size: s, .. } = &mut i.kind {
@@ -461,7 +489,7 @@ impl App {
                     }
                 } else {
                     let mut w = sel_item.as_ref().map(|i| i.width).unwrap_or(self.s.width);
-                    if ui.add(egui::DragValue::new(&mut w).range(1.0..=40.0).speed(0.1).suffix(" px")).on_hover_text(t("Strichstärke", "Stroke width")).changed() {
+                    if Self::size_input(ui, &mut w, 1.0..=40.0, 1.0..=20.0, 0.5, t("Strichstärke", "Stroke width")) {
                         self.s.width = w;
                         self.apply_to_selected(&ctx, |i| i.width = w);
                     }

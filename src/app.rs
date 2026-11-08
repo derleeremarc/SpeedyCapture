@@ -131,6 +131,8 @@ pub struct App {
     /// War noch nie sichtbar (Start im Hintergrund): beim ersten Zeigen Größe prüfen
     never_shown: bool,
     size_check: bool,
+    /// Element-ID, für die während der laufenden Zieh-Bewegung (Regler) schon ein Rückgängig-Schritt angelegt ist
+    option_undo: Option<u64>,
 }
 
 fn color32(c: [u8; 4]) -> Color32 {
@@ -223,6 +225,7 @@ impl App {
             toolbar_labels: true,
             never_shown: start_hidden,
             size_check: false,
+            option_undo: None,
         };
         // Beim normalen Start den letzten Screenshot zeigen
         if !app.pending_files.is_empty() {
@@ -1461,7 +1464,12 @@ impl App {
         let mut after = before.clone();
         f(&mut after);
         if after != before {
-            self.push_undo();
+            // Regler/Zahlenfeld ziehen: ein Rückgängig-Schritt pro Bewegung, nicht pro Bild
+            let dragging = ctx.input(|i| i.pointer.any_down());
+            if !(dragging && self.option_undo == Some(id)) {
+                self.push_undo();
+            }
+            self.option_undo = dragging.then_some(id);
             if let Some(it) = self.item_mut(id) {
                 *it = after;
             }
