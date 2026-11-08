@@ -790,6 +790,7 @@ impl App {
             {
                 if winsys::set_snipping_print_key(snip) {
                     self.snip_key = snip;
+                    self.s.take_print_key = !snip;
                 }
             }
             ui.add_space(10.0);

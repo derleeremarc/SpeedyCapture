@@ -44,6 +44,10 @@ pub fn set_route(r: Route) {
     }
 }
 
+pub fn hotkeys() -> Option<(Hotkey, Hotkey)> {
+    *HOTKEYS.lock().unwrap()
+}
+
 pub fn set_hotkeys(capture: Hotkey, scroll: Hotkey) {
     *HOTKEYS.lock().unwrap() = Some((capture, scroll));
 }
@@ -143,7 +147,7 @@ pub fn start() {
         .name("SpeedyCapture-Tastatur".into())
         .spawn(|| unsafe {
             let hinst = GetModuleHandleW(None).unwrap_or_default();
-            let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), Some(hinst.into()), 0);
+            let mut hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), Some(hinst.into()), 0);
             if hook.is_err() {
                 crate::events::push(crate::events::Event::Message(
                     crate::i18n::t(
@@ -154,8 +158,20 @@ pub fn start() {
                 ));
                 return;
             }
+            // Windows entfernt Low-Level-Hooks stillschweigend, wenn sie einmal zu lange
+            // brauchen (z. B. bei hoher Systemlast). Darum regelmäßig neu anmelden.
+            SetTimer(None, 0, 20_000, None);
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == WM_TIMER && msg.hwnd.is_invalid() {
+                    if let Ok(h) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), Some(hinst.into()), 0) {
+                        if let Ok(old) = hook {
+                            let _ = UnhookWindowsHookEx(old);
+                        }
+                        hook = Ok(h);
+                    }
+                    continue;
+                }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }

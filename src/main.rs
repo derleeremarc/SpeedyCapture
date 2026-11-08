@@ -69,11 +69,13 @@ fn main() -> eframe::Result {
     let mut s = settings::get();
     i18n::set(s.lang.unwrap_or_else(i18n::system));
     let first_run = !s.welcomed;
+    // Druck-Taste gehört SpeedyCapture, sonst öffnet Windows das Snipping Tool, sobald
+    // der Hook die Taste einmal nicht sieht (Programm beendet, Admin-Fenster im Vordergrund)
+    let uses_print = s.hotkey_capture.vk == settings::VK_SNAPSHOT || s.hotkey_scroll.vk == settings::VK_SNAPSHOT;
+    if s.take_print_key && uses_print && winsys::snipping_uses_print_key() {
+        winsys::set_snipping_print_key(false);
+    }
     if first_run {
-        // Druck-Taste gehört ab jetzt SpeedyCapture (nicht mehr dem Snipping Tool)
-        if s.hotkey_capture.vk == settings::VK_SNAPSHOT && winsys::snipping_uses_print_key() {
-            winsys::set_snipping_print_key(false);
-        }
         s.welcomed = true;
         // Strich- und Textgrößen sind Bildpixel: auf hochauflösenden Bildschirmen größer
         let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() } as f32 / 96.0;

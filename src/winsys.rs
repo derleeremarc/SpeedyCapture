@@ -68,11 +68,14 @@ pub fn set_autostart(on: bool) -> bool {
     ok
 }
 
-/// Ist eingetragen, dass ein vorhandener Autostart-Eintrag auf diese exe zeigt?
-/// (Nach Verschieben/Update wird der Pfad aktualisiert.)
+/// Zeigt ein vorhandener Autostart-Eintrag auf eine nicht mehr vorhandene Datei
+/// (Programm verschoben), wird er auf diese exe aktualisiert.
 pub fn refresh_autostart_path() {
+    // Nicht einfach auf diese exe umbiegen: Ein Testlauf aus dem Build-Ordner würde
+    // sonst den Autostart der installierten Version übernehmen.
     if let Some(v) = reg_string(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE) {
-        if !v.contains(&exe()) {
+        let target = v.trim_start().strip_prefix('"').and_then(|r| r.split('"').next()).unwrap_or(&v).to_string();
+        if !std::path::Path::new(&target).exists() {
             set_autostart(true);
         }
     }

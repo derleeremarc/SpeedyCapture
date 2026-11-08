@@ -101,6 +101,8 @@ pub struct Settings {
     pub window_snap: bool,
     /// Wurde der Willkommenshinweis im Tray schon gezeigt?
     pub welcomed: bool,
+    /// Druck-Taste dem Windows-Snipping-Tool entziehen (bei jedem Start sichergestellt)
+    pub take_print_key: bool,
     // Editor
     pub color: usize,
     pub hl_color: usize,
@@ -129,6 +131,7 @@ impl Default for Settings {
             history_max: 60,
             window_snap: true,
             welcomed: false,
+            take_print_key: true,
             color: 0,
             hl_color: 0,
             width: 4.0,

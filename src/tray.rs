@@ -88,6 +88,8 @@ pub fn start(welcome: bool) {
             TRAY.store(hwnd.0 as isize, Ordering::SeqCst);
             hook::set_tray(hwnd);
             add_icon(hwnd);
+            sync_hotkeys(hwnd);
+            SetTimer(Some(hwnd), TIMER_HOTKEYS, 3000, None);
             if welcome {
                 post_to(hwnd, Cmd::Welcome);
             }
@@ -233,6 +235,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             LRESULT(0)
         }
+        WM_TIMER if wp.0 == TIMER_HOTKEYS => {
+            sync_hotkeys(hwnd);
+            LRESULT(0)
+        }
+        WM_HOTKEY => {
+            // Nur wenn der Tastatur-Hook die Taste nicht schon abgefangen hat
+            match wp.0 {
+                1 => run_cmd(hwnd, Cmd::Capture),
+                2 => run_cmd(hwnd, Cmd::Scroll),
+                _ => {}
+            }
+            LRESULT(0)
+        }
         WM_DESTROY => {
             remove_icon(hwnd);
             unsafe { PostQuitMessage(0) };
@@ -240,6 +255,50 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
+}
+
+const TIMER_HOTKEYS: usize = 7;
+
+thread_local! {
+    /// Per RegisterHotKey angemeldete Kürzel (Erfolg je Kürzel)
+    static REGISTERED: std::cell::Cell<Option<(settings::Hotkey, settings::Hotkey, bool, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Zusätzlich zum Tastatur-Hook die Kürzel als System-Hotkeys anmelden. Sie greifen,
+/// wenn der Hook die Taste nicht sieht – z. B. solange ein Administrator-Fenster im
+/// Vordergrund ist. Schlägt die Anmeldung fehl (Druck noch beim Snipping Tool),
+/// wird es alle paar Sekunden erneut versucht.
+fn sync_hotkeys(hwnd: HWND) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let Some((cap, scr)) = hook::hotkeys() else { return };
+    let prev = REGISTERED.with(|r| r.get());
+    if let Some((c, s, ok1, ok2)) = prev {
+        if c == cap && s == scr && ok1 && ok2 {
+            return;
+        }
+    }
+    let reg = |id: i32, h: settings::Hotkey| -> bool {
+        let mut m = MOD_NOREPEAT;
+        if h.ctrl {
+            m |= MOD_CONTROL;
+        }
+        if h.shift {
+            m |= MOD_SHIFT;
+        }
+        if h.alt {
+            m |= MOD_ALT;
+        }
+        if h.win {
+            m |= MOD_WIN;
+        }
+        unsafe {
+            let _ = UnregisterHotKey(Some(hwnd), id);
+            RegisterHotKey(Some(hwnd), id, m, h.vk).is_ok()
+        }
+    };
+    let ok1 = reg(1, cap);
+    let ok2 = reg(2, scr);
+    REGISTERED.with(|r| r.set(Some((cap, scr, ok1, ok2))));
 }
 
 fn run_cmd(hwnd: HWND, cmd: Cmd) {
