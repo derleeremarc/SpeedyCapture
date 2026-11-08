@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#00969b"/>
+  <!-- Auswahlrahmen (Ecken), wie beim Aufnehmen eines Bildschirmausschnitts -->
+  <path d="M58 150 V58 H150 M362 58 H454 V150 M454 362 V454 H362 M150 454 H58 V362" fill="none" stroke="#ffffff"
+        stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Katzenkopf -->
+  <path d="M120 300 C 108 254 112 208 130 170 L 124 76 L 214 136 C 240 128 272 128 298 136 L 388 76 L 382 170
+           C 400 208 404 254 392 300 C 378 350 334 380 256 380 C 178 380 134 350 120 300 Z" fill="#111317"/>
+  <path d="M146 112 L 154 164 L 192 140 Z M366 112 L 358 164 L 320 140 Z" fill="#e8862a"/>
+  <!-- Augen: hellwach, fokussiert -->
+  <ellipse cx="200" cy="236" rx="30" ry="26" fill="#f6c343"/>
+  <ellipse cx="312" cy="236" rx="30" ry="26" fill="#f6c343"/>
+  <ellipse cx="200" cy="238" rx="7" ry="21" fill="#111317"/>
+  <ellipse cx="312" cy="238" rx="7" ry="21" fill="#111317"/>
+  <circle cx="210" cy="226" r="6" fill="#ffffff"/>
+  <circle cx="322" cy="226" r="6" fill="#ffffff"/>
+  <path d="M243 282 h26 l-13 14 z" fill="#e8862a"/>
+  <path d="M226 312 Q 241 326 256 310 Q 271 326 286 312" fill="none" stroke="#ffffff" stroke-opacity=".8"
+        stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Schnurrhaare -->
+  <path d="M100 280 l70 10 M96 314 l74 -6 M412 280 l-70 10 M416 314 l-74 -6" stroke="#ffffff" stroke-opacity=".75"
+        stroke-width="7" stroke-linecap="round"/>
+  <!-- Blitz der Aufnahme -->
+  <path d="M432 168 l10 26 l26 10 l-26 10 l-10 26 l-10 -26 l-26 -10 l26 -10 z" fill="#ffffff"/>
+</svg>

@@ -1,3 +1,6 @@
 /target
 /dist
 /tools/mkicon/target
+
+# Website: Installer-Kopie
+/website/public/download

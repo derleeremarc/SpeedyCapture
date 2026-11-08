@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" xmlns:c2pa="http://c2pa.org/manifest">
+  <defs>
+    <!-- Papier ist nur unterhalb der Oberlippe sichtbar: es steckt im Maul -->
+    <clipPath id="maul"><path d="M-200 900 V318 Q 256 286 712 318 V900 Z"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#c62828"/>
+  <!-- Katzenkopf -->
+  <path d="M112 292 C 100 244 104 196 124 156 L 116 46 L 212 114 C 240 106 272 106 300 114 L 396 46 L 388 156
+           C 408 196 412 244 400 292 C 386 344 340 374 256 374 C 172 374 126 344 112 292 Z" fill="#111317"/>
+  <path d="M138 86 L 148 146 L 190 120 Z M374 86 L 364 146 L 322 120 Z" fill="#e8862a"/>
+  <!-- Augen: zugekniffen vor Genuss -->
+  <path d="M164 222 Q 198 196 232 222" fill="none" stroke="#f6c343" stroke-width="16" stroke-linecap="round"/>
+  <path d="M280 222 Q 314 196 348 222" fill="none" stroke="#f6c343" stroke-width="16" stroke-linecap="round"/>
+  <path d="M243 262 h26 l-13 14 z" fill="#e8862a"/>
+  <!-- offenes Maul -->
+  <path d="M186 304 Q 256 280 326 304 Q 316 356 256 360 Q 196 356 186 304 Z" fill="#7a2434"/>
+  <!-- Dokument, halb gefressen -->
+  <g clip-path="url(#maul)">
+    <g transform="rotate(-16 300 400)">
+      <path d="M206 270 h156 l44 44 v196 h-200 z" fill="#ffffff"/>
+      <path d="M362 270 v44 h44 z" fill="#f8c9c9"/>
+      <text x="306" y="452" text-anchor="middle" font-family="Arial" font-weight="bold" font-size="92" fill="#c62828">PDF</text>
+    </g>
+  </g>
+  <!-- Oberlippe und Zaehne ueber dem Papier -->
+  <path d="M182 306 Q 256 280 330 306" fill="none" stroke="#111317" stroke-width="14" stroke-linecap="round"/>
+  <path d="M206 300 l13 30 l13 -34 z M306 300 l-13 30 l-13 -34 z" fill="#ffffff" stroke="#111317" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Schnurrhaare -->
+  <path d="M96 262 l70 10 M92 296 l74 -6 M416 262 l-70 10 M420 296 l-74 -6" stroke="#ffffff" stroke-opacity=".75"
+        stroke-width="7" stroke-linecap="round"/>
+</svg>

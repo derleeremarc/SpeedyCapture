@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeedyCapture – Bildschirmaufnahmen mit Editor</title>
+<meta name="description" content="SpeedyCapture: Screenshots per Druck-Taste, Scrolling-Screenshots und ein Editor für Pfeile, Boxen, Text und Weichzeichnen – für Windows. Ohne Konto, ohne Werbung, ohne Internetzugriff.">
+<script>
+  // Erstbesuch: englischsprachige Browser auf /en/ leiten (gewählte Sprache hat Vorrang)
+  try {
+    var l = localStorage.getItem('speedypdf-lang');
+    if (!l) l = /^de/i.test((navigator.languages && navigator.languages[0]) || navigator.language || 'de') ? 'de' : 'en';
+    if (l === 'en') location.replace('/en/');
+  } catch (e) {}
+</script>
+<link rel="alternate" hreflang="de" href="https://speedycapture.sabineundmarc.ch/">
+<link rel="alternate" hreflang="en" href="https://speedycapture.sabineundmarc.ch/en/">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#00969b">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SpeedyCapture">
+<meta property="og:locale" content="de_CH">
+<meta property="og:title" content="SpeedyCapture – Bildschirmaufnahmen mit Editor">
+<meta property="og:description" content="Screenshots per Druck-Taste, Scrolling-Screenshots und ein schneller Editor – für Windows. Ohne Konto, ohne Werbung.">
+<meta property="og:url" content="https://speedycapture.sabineundmarc.ch/">
+<meta property="og:image" content="https://speedycapture.sabineundmarc.ch/img/og-de.jpg?v=2">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SpeedyCapture-Logo: ein schwarzer Kater">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/assets/style.css?v=1">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/img/logo.svg" alt="" width="36" height="36">SpeedyCapture</a>
+    <nav aria-label="Hauptnavigation">
+      <a href="#download">Download</a>
+      <a href="#speedy">Speedy</a>
+      <a href="https://speedypdf.sabineundmarc.ch/">SpeedyPDF</a>
+      <a href="/datenschutz/">Datenschutz &amp; Disclaimer</a>
+    </nav>
+    <div class="seg" aria-label="Sprache">
+      <a href="/" data-lang="de" aria-current="true" lang="de">DE</a>
+      <a href="/en/" data-lang="en" lang="en">EN</a>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <h1>Bildschirm einfangen – <em>blitzschnell</em>.</h1>
+      <p class="lead">Druck-Taste, Bereich aufziehen, fertig. Danach Pfeile, Boxen und Text einzeichnen, Vertrauliches weichzeichnen und ab in die Zwischenablage. Benannt nach einem Kater, der <a href="#speedy">noch nie etwas gefangen hat</a>.</p>
+      <div class="actions">
+        <a class="btn btn-accent" href="#download"><span class="mi" aria-hidden="true">desktop_windows</span>Für Windows</a>
+        <a class="btn btn-ghost" href="#funktionen"><span class="mi" aria-hidden="true">list</span>Funktionen</a>
+      </div>
+      <ul class="pills">
+        <li><span class="mi" aria-hidden="true">wifi_off</span>Kein Internetzugriff</li>
+        <li><span class="mi" aria-hidden="true">block</span>Keine Werbung</li>
+        <li><span class="mi" aria-hidden="true">translate</span>Deutsch &amp; Englisch</li>
+      </ul>
+    </div>
+    <div class="desk">
+      <img src="/img/windows/de/1-aufnahme.webp" width="1600" height="1040" alt="SpeedyCapture: Bildschirmbereich auswählen, Fenster wird hervorgehoben">
+    </div>
+  </div>
+</section>
+
+<section id="funktionen" class="features" aria-labelledby="f-title">
+  <div class="wrap">
+    <h2 id="f-title" style="position:absolute;left:-9999px">Funktionen</h2>
+    <div class="grid">
+      <div class="card"><span class="mi" aria-hidden="true">crop_free</span><h3>Bereich oder Fenster</h3><p>Druck-Taste drücken, Bereich aufziehen oder Fenster anklicken. Die Kanten rasten magnetisch an Fenstern ein.</p></div>
+      <div class="card"><span class="mi" aria-hidden="true">swap_vert</span><h3>Scrolling-Screenshot</h3><p>Ganze Webseiten und lange Dokumente: SpeedyCapture scrollt selbst und setzt alles zusammen.</p></div>
+      <div class="card"><span class="mi" aria-hidden="true">edit</span><h3>Beschriften</h3><p>Pfeile, Boxen, Textmarker, Text und Stift. Alles bleibt bearbeitbar, bis du fertig bist.</p></div>
+      <div class="card"><span class="mi" aria-hidden="true">blur_on</span><h3>Weichzeichnen &amp; Überdecken</h3><p>Passwörter, Namen und Adressen unkenntlich machen, bevor du den Screenshot teilst.</p></div>
+      <div class="card"><span class="mi" aria-hidden="true">content_copy</span><h3>Kopieren &amp; Speichern</h3><p>Direkt in die Zwischenablage oder als PNG, JPG, BMP oder WebP – auf Wunsch automatisch.</p></div>
+      <div class="card"><span class="mi" aria-hidden="true">history</span><h3>Verlauf</h3><p>Die letzten Screenshots bleiben griffbereit und lassen sich später weiter bearbeiten.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="speedy" class="speedy" aria-labelledby="s-title">
+  <div class="wrap">
+    <div class="speedy-grid">
+    <figure class="speedy-photo">
+      <img src="/img/speedy-teppich.webp" width="900" height="600" loading="lazy" alt="Speedy, ein schwarzer Kater, liegt ausgestreckt auf einem Teppich und schaut in die Kamera">
+      <figcaption>Speedy auf der Lauer. Seit drei Stunden. Auf nichts.</figcaption>
+    </figure>
+    <div>
+    <div class="speedy-head">
+      <div>
+        <h2 id="s-title">Speedy fängt nichts. SpeedyCapture fängt alles.</h2>
+        <p>Ja, es ist derselbe Speedy wie bei <a href="https://speedypdf.sabineundmarc.ch/">SpeedyPDF</a>. Und nein, er hat sich nicht gebessert. Eigentlich sind Katzen zum Fangen da – Speedy sieht das anders: Er wartet, bis die Beute von selbst zu ihm kommt. Bisher ist sie nicht gekommen.</p>
+      </div>
+    </div>
+    <div class="vs">
+      <div class="vs-row vs-label"><span></span><span>Speedy <small>(Kater)</small></span><span>SpeedyCapture <small>(Software)</small></span></div>
+      <div class="vs-row"><span class="mi" aria-hidden="true">bolt</span><span>Reagiert auf das Geräusch der Futterdose. Auf sonst nichts.</span><span>Reagiert sofort auf die Druck-Taste.</span></div>
+      <div class="vs-row"><span class="mi" aria-hidden="true">center_focus_strong</span><span>Verfehlt die Fliege an der Wand seit Jahren zuverlässig.</span><span>Rastet pixelgenau an Fensterkanten ein.</span></div>
+      <div class="vs-row"><span class="mi" aria-hidden="true">swap_vert</span><span>Scrollt sich höchstens vom Sofa auf den Teppich. Und zurück.</span><span>Scrollt durch ganze Webseiten und setzt sie zusammen.</span></div>
+      <div class="vs-row"><span class="mi" aria-hidden="true">blur_on</span><span>Hat die Augen meistens zu – sieht also nichts Vertrauliches.</span><span>Zeichnet Vertrauliches weich, bevor du es teilst.</span></div>
+    </div>
+    </div>
+    </div>
+  </div>
+</section>
+
+<section id="download" class="platform alt" aria-labelledby="w-title">
+  <div class="wrap">
+    <div class="ph"><span class="mi" aria-hidden="true">desktop_windows</span><h2 id="w-title">Windows</h2><span class="badge ok">Verfügbar</span></div>
+    <p class="sub">SpeedyCapture läuft unauffällig im Hintergrund mit einem Symbol im Infobereich und ist da, sobald du die Druck-Taste drückst.</p>
+    <div class="cols">
+      <div>
+        <div class="panel">
+          <h3>Installer herunterladen</h3>
+          <a class="btn btn-accent" href="/download/SpeedyCapture-Setup-1.0.2.exe" download><span class="mi" aria-hidden="true">download</span>SpeedyCapture-Setup-1.0.2.exe</a>
+          <ul class="facts">
+            <li><span>Version</span><span>1.0.2</span></li>
+            <li><span>System</span><span>Windows 10 / 11, 64-Bit</span></li>
+            <li><span>Grösse</span><span>4,8 MB</span></li>
+            <li><span>Sprachen</span><span>Deutsch, Englisch</span></li>
+          </ul>
+          <details class="hash"><summary>Prüfsumme (SHA-256)</summary><p>Damit kannst du prüfen, ob der Download unverändert ist (PowerShell: <code>Get-FileHash</code>).</p><code>513f9a46933bab1b40f61248ec100512ccfd332a662ad9dfdff7f956f6e5e891</code></details>
+        </div>
+        <div class="panel">
+          <h3>Tastenkürzel</h3>
+          <ul class="keys">
+            <li><span><kbd>Druck</kbd></span><span>Screenshot</span></li>
+            <li><span><kbd>Umschalt</kbd> + <kbd>Druck</kbd></span><span>Scrolling-Screenshot</span></li>
+            <li><span><kbd>Enter</kbd></span><span>Übernehmen</span></li>
+            <li><span><kbd>Esc</kbd></span><span>Abbrechen</span></li>
+          </ul>
+        </div>
+        <div class="panel">
+          <h3>Installation</h3>
+          <ol class="steps">
+            <li>Installer herunterladen und starten.</li>
+            <li>Falls Windows SmartScreen warnt: «Weitere Informationen» → «Trotzdem ausführen».</li>
+            <li>SpeedyCapture übernimmt die Druck-Taste vom Snipping-Tool. Beim Deinstallieren wird der Windows-Standard wiederhergestellt.</li>
+          </ol>
+        </div>
+        <div class="panel">
+          <ul class="links">
+            <li><a href="/datenschutz/#disclaimer"><span class="mi" aria-hidden="true">gavel</span>Disclaimer</a></li>
+            <li><a href="/datenschutz/"><span class="mi" aria-hidden="true">privacy_tip</span>Datenschutzerklärung</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="viewer">
+        <div class="stage"><img src="/img/windows/de/1-aufnahme.webp" width="1600" height="1040" alt="Bereich auswählen"></div>
+        <div class="thumbs">
+          <button type="button" aria-pressed="true" data-src="/img/windows/de/1-aufnahme.webp" data-alt="Bereich auswählen"><img src="/img/windows/de/1-aufnahme.webp" alt="" loading="lazy"><span>Aufnahme</span></button>
+          <button type="button" aria-pressed="false" data-src="/img/windows/de/2-editor.webp" data-alt="Editor mit Pfeilen, Boxen und Text"><img src="/img/windows/de/2-editor.webp" alt="" loading="lazy"><span>Editor</span></button>
+          <button type="button" aria-pressed="false" data-src="/img/windows/de/3-scrolling.webp" data-alt="Scrolling-Screenshot"><img src="/img/windows/de/3-scrolling.webp" alt="" loading="lazy"><span>Scrolling</span></button>
+          <button type="button" aria-pressed="false" data-src="/img/windows/de/4-einstellungen.webp" data-alt="Einstellungen"><img src="/img/windows/de/4-einstellungen.webp" alt="" loading="lazy"><span>Einstellungen</span></button>
+          <button type="button" aria-pressed="false" data-src="/img/windows/de/5-menue.webp" data-alt="Menü"><img src="/img/windows/de/5-menue.webp" alt="" loading="lazy"><span>Menü</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sibling-band" aria-labelledby="sib-title">
+  <div class="wrap">
+    <div class="sibling" style="--sib:#c62828">
+      <img src="/img/speedypdf.svg" alt="" width="72" height="72">
+      <div>
+        <p class="kicker">Auch nach Speedy benannt</p>
+        <h2 id="sib-title">SpeedyPDF</h2>
+        <p>Der schnelle, schlanke PDF-Editor: markieren, beschriften, Seiten sortieren und PDFs zusammenfügen. Für Windows und Android.</p>
+      </div>
+      <a class="btn btn-sib" href="https://speedypdf.sabineundmarc.ch/">Zu SpeedyPDF<span class="mi" aria-hidden="true">arrow_forward</span></a>
+    </div>
+  </div>
+</section>
+
+<section class="privacy-band">
+  <div class="wrap">
+    <span class="mi" aria-hidden="true">verified_user</span>
+    <div>
+      <h2>Deine Screenshots bleiben bei dir</h2>
+      <p>SpeedyCapture hat keinen Internetzugriff, sammelt keine Daten und braucht kein Konto. Das Einzige, was hier auf der Lauer liegt, ist Speedy – und der ist harmlos.</p>
+    </div>
+    <a class="btn btn-ghost" href="/datenschutz/">Datenschutz &amp; Disclaimer</a>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="grow">© 2026 SpeedyCapture · Entwickelt, während Speedy auf der Lauer lag. Also schlief.</span>
+    <a href="https://speedypdf.sabineundmarc.ch/">SpeedyPDF</a>
+    <a href="/datenschutz/">Datenschutz &amp; Disclaimer</a>
+    <a href="/en/" data-lang="en" lang="en">English</a>
+  </div>
+</footer>
+<script src="/assets/site.js?v=1"></script>
+</body>
+</html>
