@@ -1,8 +1,8 @@
 [package]
 name = "speedycapture"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
-description = "SpeedyCapture – schnelle Bildschirmaufnahmen mit Editor"
+description = "SpeedyCapture ??? schnelle Bildschirmaufnahmen mit Editor"
 authors = ["SpeedyCapture"]
 publish = false
 build = "build.rs"

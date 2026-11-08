@@ -27,6 +27,7 @@ pub const RED: Color32 = Color32::from_rgb(198, 40, 40);
 // Symbole (Segoe Fluent Icons / MDL2)
 
 pub const IC_CAMERA: &str = "\u{E722}";
+pub const IC_MORE: &str = "\u{E712}";
 pub const IC_SCROLL: &str = "\u{E8CB}";
 pub const IC_OPEN: &str = "\u{E8E5}";
 pub const IC_COPY: &str = "\u{E8C8}";
@@ -185,71 +186,156 @@ pub fn setup_style(ctx: &egui::Context) {
     });
 }
 
+/// Werkzeuge: (Werkzeug, Symbol, Deutsch, Englisch, Taste)
+const TOOLS: [(Tool, &str, &str, &str, &str); 9] = [
+    (Tool::Select, IC_SELECT, "Auswählen", "Select", "V"),
+    (Tool::Marker, IC_MARKER, "Markieren", "Highlight", "M"),
+    (Tool::Pen, IC_PEN, "Stift", "Pen", "P"),
+    (Tool::Text, IC_TEXT, "Text", "Text", "T"),
+    (Tool::Arrow, IC_ARROW, "Pfeil", "Arrow", "A"),
+    (Tool::Rect, IC_RECT, "Box", "Box", "R"),
+    (Tool::Ellipse, IC_ELLIPSE, "Rund", "Round", "E"),
+    (Tool::Cover, IC_COVER, "Überdecken", "Cover", "D"),
+    (Tool::Blur, IC_BLUR, "Weichzeichnen", "Blur", "B"),
+];
+
+const SLIDER_W: f32 = 120.0;
+
+/// Bildschirmskalierung des Systems (Standardgrößen sind Bildpixel)
+fn sys_scale() -> f32 {
+    (unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() } as f32 / 96.0).max(1.0)
+}
+
+/// Standardgrößen (Mitte der Regler): Strich, Text, Textmarker – wie die Vorgaben
+/// in den Einstellungen, auf die Bildschirmskalierung umgerechnet
+fn std_sizes() -> (f32, f32, f32) {
+    let s = sys_scale();
+    let d = settings::Settings::default();
+    (d.width * s, d.text_size * s, d.hl_width * s)
+}
+
+/// Weichzeichnen: 5 feste Stufen, Standard in der Mitte
+pub fn blur_steps() -> [f32; 5] {
+    let s = sys_scale() / 2.0;
+    [4.0 * s, 7.0 * s, 10.0 * s, 14.0 * s, 20.0 * s].map(|v| v.max(1.0).round())
+}
+
 // ===========================================================================
 
 impl App {
     pub(super) fn toolbar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         egui::Panel::top("toolbar").frame(Frame::new().fill(CHROME).inner_margin(Margin::symmetric(10, 7))).show(ui, |ui| {
-            let labels = ui.available_width() > 1340.0;
-            self.toolbar_labels = labels;
-            ui.horizontal(|ui| {
-                self.cat_menu(ui);
-                ui.add_space(2.0);
-                let lbl = |de: &'static str, en: &'static str| if labels { t(de, en) } else { "" };
-                if ui
-                    .add(primary(IC_CAMERA, lbl("Screenshot", "Screenshot")).min_size(vec2(32.0, 30.0)))
-                    .on_hover_text(format!("{} ({})", t("Neuer Screenshot", "New screenshot"), self.s.hotkey_capture.label()))
-                    .clicked()
-                {
-                    self.start_capture(&ctx, false);
-                }
-                if ui
-                    .add(Button::new(il(IC_SCROLL, lbl("Scrolling", "Scrolling"))).min_size(vec2(32.0, 30.0)))
-                    .on_hover_text(format!("{} ({})", t("Scrolling-Screenshot", "Scrolling screenshot"), self.s.hotkey_scroll.label()))
-                    .clicked()
-                {
-                    self.start_capture(&ctx, true);
-                }
+            let full = ui.available_rect_before_wrap();
+            let row = Rect::from_min_size(full.min, vec2(full.width(), 30.0));
+            // Rechte Gruppe zuerst: Sie bekommt immer ihren Platz.
+            let right_w = ui
+                .scope_builder(egui::UiBuilder::new().max_rect(row).layout(Layout::right_to_left(Align::Center)), |ui| self.toolbar_right(ui))
+                .response
+                .rect
+                .width();
+            let left_rect = Rect::from_min_max(row.min, pos2((row.max.x - right_w - 12.0).max(row.min.x), row.max.y));
+            // Stufen, bis alles Platz hat (Breiten werden je Werkzeug gemessen):
+            // 0 alle Beschriftungen · 1 keine Beschriftungen · 2 ohne Größenregler ·
+            // 3 ohne Scrolling/Kopieren/Speichern (im Katzen-Menü) · 4 Optionen im Aufklappmenü
+            let avail = left_rect.width();
+            let tool = self.options_tool();
+            let stage = (0..=4u8).find(|s| self.tb_need.get(&(*s, tool)).is_none_or(|n| *n <= avail)).unwrap_or(4);
+            let used = ui
+                .scope_builder(egui::UiBuilder::new().max_rect(left_rect).layout(Layout::left_to_right(Align::Center)), |ui| {
+                    ui.set_clip_rect(left_rect.intersect(ui.clip_rect()));
+                    self.toolbar_left(ui, stage);
+                })
+                .response
+                .rect
+                .width();
+            let old = self.tb_need.insert((stage, tool), used);
+            if old.is_none_or(|o| (o - used).abs() > 0.5) {
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    /// Werkzeug, dessen Optionen angezeigt werden (ausgewähltes Element hat Vorrang)
+    fn options_tool(&self) -> Tool {
+        self.selected.and_then(|id| self.item(id)).map(Self::tool_of).unwrap_or(self.tool)
+    }
+
+    fn toolbar_right(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        if icon_btn(ui, IC_SETTINGS, t("Einstellungen", "Settings"), true).clicked() {
+            self.open_settings();
+        }
+        vsep(ui);
+        if icon_btn(ui, IC_REDO, t("Wiederholen (Strg+Y)", "Redo (Ctrl+Y)"), !self.redo.is_empty()).clicked() {
+            self.undo_redo(&ctx, false);
+        }
+        if icon_btn(ui, IC_UNDO, t("Rückgängig (Strg+Z)", "Undo (Ctrl+Z)"), !self.undo.is_empty()).clicked() {
+            self.undo_redo(&ctx, true);
+        }
+        if let Some(id) = self.selected {
+            if icon_btn(ui, IC_DELETE, t("Ausgewählte Anmerkung löschen (Entf)", "Delete selected annotation (Del)"), true).clicked() {
+                self.delete_item(&ctx, id);
+            }
+        }
+    }
+
+    fn toolbar_left(&mut self, ui: &mut Ui, stage: u8) {
+        let ctx = ui.ctx().clone();
+        let labels = stage == 0;
+        self.cat_menu(ui);
+        ui.add_space(2.0);
+        let lbl = |de: &'static str, en: &'static str| if labels { t(de, en) } else { "" };
+        if ui
+            .add(primary(IC_CAMERA, lbl("Screenshot", "Screenshot")).min_size(vec2(32.0, 30.0)))
+            .on_hover_text(format!("{} ({})", t("Neuer Screenshot", "New screenshot"), self.s.hotkey_capture.label()))
+            .clicked()
+        {
+            self.start_capture(&ctx, false);
+        }
+        let has_doc = self.doc.is_some();
+        if stage <= 2 {
+            if ui
+                .add(Button::new(il(IC_SCROLL, lbl("Scrolling", "Scrolling"))).min_size(vec2(32.0, 30.0)))
+                .on_hover_text(format!("{} ({})", t("Scrolling-Screenshot", "Scrolling screenshot"), self.s.hotkey_scroll.label()))
+                .clicked()
+            {
+                self.start_capture(&ctx, true);
+            }
+            vsep(ui);
+            if ui
+                .add_enabled(has_doc, Button::new(il(IC_COPY, lbl("Kopieren", "Copy"))).min_size(vec2(32.0, 30.0)))
+                .on_hover_text(t("Bild mit Anmerkungen in die Zwischenablage kopieren (Strg+C)", "Copy image with annotations to the clipboard (Ctrl+C)"))
+                .clicked()
+            {
+                self.copy();
+            }
+            if ui
+                .add_enabled(has_doc, Button::new(il(IC_SAVE, lbl("Speichern", "Save"))).min_size(vec2(32.0, 30.0)))
+                .on_hover_text(t("Als Bild speichern (Strg+S)", "Save as image (Ctrl+S)"))
+                .clicked()
+            {
+                self.save_as();
+            }
+            vsep(ui);
+        } else {
+            vsep(ui);
+        }
+        ui.add_enabled_ui(has_doc, |ui| {
+            self.tool_segment(ui, labels);
+            if stage <= 3 {
+                self.tb_sliders = stage <= 1;
+                self.tool_options(ui);
+            } else if self.options_tool() != Tool::Select {
                 vsep(ui);
-                let has_doc = self.doc.is_some();
-                if ui
-                    .add_enabled(has_doc, Button::new(il(IC_COPY, lbl("Kopieren", "Copy"))).min_size(vec2(32.0, 30.0)))
-                    .on_hover_text(t("Bild mit Anmerkungen in die Zwischenablage kopieren (Strg+C)", "Copy image with annotations to the clipboard (Ctrl+C)"))
-                    .clicked()
-                {
-                    self.copy();
-                }
-                if ui
-                    .add_enabled(has_doc, Button::new(il(IC_SAVE, lbl("Speichern", "Save"))).min_size(vec2(32.0, 30.0)))
-                    .on_hover_text(t("Als Bild speichern (Strg+S)", "Save as image (Ctrl+S)"))
-                    .clicked()
-                {
-                    self.save_as();
-                }
-                vsep(ui);
-                ui.add_enabled_ui(has_doc, |ui| {
-                    self.tool_segment(ui, labels);
-                    self.tool_options(ui);
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if icon_btn(ui, IC_SETTINGS, t("Einstellungen", "Settings"), true).clicked() {
-                        self.open_settings();
-                    }
-                    vsep(ui);
-                    if icon_btn(ui, IC_REDO, t("Wiederholen (Strg+Y)", "Redo (Ctrl+Y)"), !self.redo.is_empty()).clicked() {
-                        self.undo_redo(&ctx, false);
-                    }
-                    if icon_btn(ui, IC_UNDO, t("Rückgängig (Strg+Z)", "Undo (Ctrl+Z)"), !self.undo.is_empty()).clicked() {
-                        self.undo_redo(&ctx, true);
-                    }
-                    if let Some(id) = self.selected {
-                        if icon_btn(ui, IC_DELETE, t("Ausgewählte Anmerkung löschen (Entf)", "Delete selected annotation (Del)"), true).clicked() {
-                            self.delete_item(&ctx, id);
-                        }
-                    }
-                });
-            });
+                self.tb_sliders = true;
+                egui::containers::menu::MenuButton::from_button(Button::new(il(IC_MORE, "")).min_size(vec2(32.0, 30.0)))
+                    .ui(ui, |ui| {
+                        ui.horizontal(|ui| self.tool_options(ui));
+                    })
+                    .0
+                    .on_hover_text(t("Farbe und Größe", "Colour and size"));
+            }
         });
     }
 
@@ -329,23 +415,13 @@ impl App {
     }
 
     fn tool_segment(&mut self, ui: &mut Ui, labels: bool) {
-        let tools: [(Tool, &str, &str, &str, &str); 9] = [
-            (Tool::Select, IC_SELECT, "Auswählen", "Select", "V"),
-            (Tool::Marker, IC_MARKER, "Markieren", "Highlight", "M"),
-            (Tool::Pen, IC_PEN, "Stift", "Pen", "P"),
-            (Tool::Text, IC_TEXT, "Text", "Text", "T"),
-            (Tool::Arrow, IC_ARROW, "Pfeil", "Arrow", "A"),
-            (Tool::Rect, IC_RECT, "Box", "Box", "R"),
-            (Tool::Ellipse, IC_ELLIPSE, "Rund", "Round", "E"),
-            (Tool::Cover, IC_COVER, "Überdecken", "Cover", "D"),
-            (Tool::Blur, IC_BLUR, "Weichzeichnen", "Blur", "B"),
-        ];
+        let tools = TOOLS;
         Frame::new().fill(SEGMENT).corner_radius(8).inner_margin(Margin::same(3)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for (tool, ic, de, en, key) in tools {
                 let sel = self.tool == tool;
                 let col = if sel { Color32::WHITE } else { INK };
-                let label = if labels && matches!(tool, Tool::Select | Tool::Marker | Tool::Text | Tool::Arrow) { t(de, en) } else { "" };
+                let label = if labels { t(de, en) } else { "" };
                 let b = Button::new(il_c(ic, label, col)).fill(if sel { ACCENT } else { Color32::TRANSPARENT }).min_size(vec2(32.0, 26.0));
                 let tip = match tool {
                     Tool::Ellipse => t("Runde Box (Ellipse)", "Round box (ellipse)").to_string(),
@@ -363,31 +439,29 @@ impl App {
         });
     }
 
-    /// Größe: Zahlenfeld plus schmaler Schieberegler (wie in SpeedyPDF). Der Regler
-    /// deckt den üblichen Bereich logarithmisch ab, größere Werte gehen über das Zahlenfeld.
-    fn size_input(
-        ui: &mut Ui,
-        v: &mut f32,
-        field: std::ops::RangeInclusive<f32>,
-        slider: std::ops::RangeInclusive<f32>,
-        step: f64,
-        tip: &str,
-    ) -> bool {
+    /// Größe: Zahlenfeld plus Schieberegler (wie in SpeedyPDF). Der Regler ist
+    /// logarithmisch, der Standardwert liegt genau in der Mitte; das Zahlenfeld reicht doppelt so weit.
+    #[allow(clippy::too_many_arguments)]
+    fn size_input(&mut self, ui: &mut Ui, v: &mut f32, center: f32, factor: f32, min: f32, step: f64, tip: &str) -> bool {
+        let lo = (center / factor).max(min);
+        let hi = center * center / lo; // gleich weit nach unten und oben (logarithmisch)
         let speed = if step < 1.0 { 0.1 } else { 0.3 };
-        let mut changed = ui.add(egui::DragValue::new(v).range(field).speed(speed).suffix(" px")).on_hover_text(tip).changed();
-        changed |= ui
-            .scope(|ui| {
-                ui.spacing_mut().slider_width = 96.0;
-                let s = egui::Slider::new(v, slider)
-                    .logarithmic(true)
-                    .step_by(step)
-                    .clamping(egui::SliderClamping::Edits)
-                    .show_value(false);
-                ui.add(s)
-            })
-            .inner
-            .on_hover_text(tip)
-            .changed();
+        let mut changed = ui.add(egui::DragValue::new(v).range(lo.min(min)..=hi * 2.0).speed(speed).suffix(" px")).on_hover_text(tip).changed();
+        if self.tb_sliders {
+            changed |= ui
+                .scope(|ui| {
+                    ui.spacing_mut().slider_width = SLIDER_W;
+                    let s = egui::Slider::new(v, lo..=hi)
+                        .logarithmic(true)
+                        .step_by(step)
+                        .clamping(egui::SliderClamping::Edits)
+                        .show_value(false);
+                    ui.add(s)
+                })
+                .inner
+                .on_hover_text(tip)
+                .changed();
+        }
         changed
     }
 
@@ -432,7 +506,7 @@ impl App {
                     self.apply_to_selected(&ctx, |i| i.color = items::MARKER_COLORS[c].2);
                 }
                 let mut w = sel_item.as_ref().map(|i| i.width).unwrap_or(self.s.hl_width);
-                if Self::size_input(ui, &mut w, 4.0..=80.0, 6.0..=60.0, 1.0, t("Breite", "Width")) {
+                if self.size_input(ui, &mut w, std_sizes().2, 4.0, 2.0, 1.0, t("Breite", "Width")) {
                     self.s.hl_width = w;
                     self.apply_to_selected(&ctx, |i| i.width = w);
                 }
@@ -450,7 +524,22 @@ impl App {
                     _ => self.s.blur,
                 };
                 ui.label(RichText::new(t("Stärke", "Strength")).color(MUTED));
-                if ui.add(egui::Slider::new(&mut s, 2.0..=40.0).show_value(false)).changed() {
+                let steps = blur_steps();
+                let mut idx = steps
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| (a.1 - s).abs().total_cmp(&(b.1 - s).abs()))
+                    .map(|(i, _)| i)
+                    .unwrap_or(2);
+                let r = ui
+                    .scope(|ui| {
+                        ui.spacing_mut().slider_width = SLIDER_W;
+                        ui.add(egui::Slider::new(&mut idx, 0..=4).step_by(1.0).show_value(false))
+                    })
+                    .inner
+                    .on_hover_text(t("Stärke (5 Stufen)", "Strength (5 steps)"));
+                if r.changed() {
+                    s = steps[idx];
                     self.s.blur = s;
                     self.apply_to_selected(&ctx, |i| {
                         if let Kind::Blur { strength, .. } = &mut i.kind {
@@ -470,7 +559,7 @@ impl App {
                         Some(Kind::Text { size, boxed, .. }) => (*size, *boxed),
                         _ => (self.s.text_size, self.s.text_boxed),
                     };
-                    if Self::size_input(ui, &mut size, 8.0..=160.0, 10.0..=96.0, 1.0, t("Schriftgröße", "Font size")) {
+                    if self.size_input(ui, &mut size, std_sizes().1, 5.0, 6.0, 1.0, t("Schriftgröße", "Font size")) {
                         self.s.text_size = size;
                         self.apply_to_selected(&ctx, |i| {
                             if let Kind::Text { size: s, .. } = &mut i.kind {
@@ -489,7 +578,7 @@ impl App {
                     }
                 } else {
                     let mut w = sel_item.as_ref().map(|i| i.width).unwrap_or(self.s.width);
-                    if Self::size_input(ui, &mut w, 1.0..=40.0, 1.0..=20.0, 0.5, t("Strichstärke", "Stroke width")) {
+                    if self.size_input(ui, &mut w, std_sizes().0, 5.0, 1.0, 0.5, t("Strichstärke", "Stroke width")) {
                         self.s.width = w;
                         self.apply_to_selected(&ctx, |i| i.width = w);
                     }

@@ -22,7 +22,7 @@ const TILE: u32 = 4096;
 const MIN_ZOOM: f32 = 0.05;
 const MAX_ZOOM: f32 = 8.0;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Tool {
     Select,
     Marker,
@@ -127,7 +127,10 @@ pub struct App {
     pending_files: Vec<PathBuf>,
     space_down: bool,
     canvas_rect: Rect,
-    toolbar_labels: bool,
+    /// Werkzeugleiste: gemessene Breite der linken Gruppe je (Stufe, Werkzeug)
+    tb_need: HashMap<(u8, Tool), f32>,
+    /// Größenregler neben dem Zahlenfeld zeigen (je nach Platz)
+    tb_sliders: bool,
     /// War noch nie sichtbar (Start im Hintergrund): beim ersten Zeigen Größe prüfen
     never_shown: bool,
     size_check: bool,
@@ -222,7 +225,8 @@ impl App {
             pending_files: files,
             space_down: false,
             canvas_rect: Rect::NOTHING,
-            toolbar_labels: true,
+            tb_need: HashMap::new(),
+            tb_sliders: true,
             never_shown: start_hidden,
             size_check: false,
             option_undo: None,
@@ -1591,5 +1595,6 @@ impl App {
     fn lang_switch(&mut self, lang: Lang) {
         self.s.lang = Some(lang);
         i18n::set(lang);
+        self.tb_need.clear();
     }
 }
