@@ -23,3 +23,29 @@ if (-not $iscc) { throw "Inno Setup 6 nicht gefunden (winget install JRSoftware.
 & $iscc "/DAppVersion=$version" installer\SpeedyCapture.iss
 if ($LASTEXITCODE -ne 0) { throw "Installer-Build fehlgeschlagen" }
 Write-Host "Fertig: dist\SpeedyCapture-Setup-$version.exe"
+
+# Website: neuesten Installer nach public\download legen und Download-Angaben nachführen
+$web = Join-Path $PSScriptRoot "website\public"
+if (Test-Path $web) {
+    $setup = Join-Path $PSScriptRoot "dist\SpeedyCapture-Setup-$version.exe"
+    $dl = Join-Path $web "download"
+    New-Item -ItemType Directory -Force $dl | Out-Null
+    Get-ChildItem $dl -Filter "SpeedyCapture-Setup-*.exe" | Remove-Item -Force
+    Copy-Item $setup $dl
+    $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+    $mb = [math]::Round((Get-Item $setup).Length / 1MB, 1)
+    $mbDe = $mb.ToString("0.0", [Globalization.CultureInfo]::InvariantCulture).Replace(".", ",")
+    $mbEn = $mb.ToString("0.0", [Globalization.CultureInfo]::InvariantCulture)
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    foreach ($seite in @(@{ Datei = "index.html"; Groesse = "Gr$([char]0xF6)sse"; MB = $mbDe }, @{ Datei = "en\index.html"; Groesse = "Size"; MB = $mbEn })) {
+        $f = Join-Path $web $seite.Datei
+        if (-not (Test-Path $f)) { continue }
+        $html = [IO.File]::ReadAllText($f, $utf8)
+        $html = [regex]::Replace($html, 'SpeedyCapture-Setup-[0-9.]+\.exe', "SpeedyCapture-Setup-$version.exe")
+        $html = [regex]::Replace($html, '(<li><span>Version</span><span>)[^<]*(</span></li>)', "`${1}$version`${2}")
+        $html = [regex]::Replace($html, "(<li><span>$($seite.Groesse)</span><span>)[^<]*(</span></li>)", "`${1}$($seite.MB) MB`${2}")
+        $html = [regex]::Replace($html, '(<details class="hash">.*?<code>Get-FileHash</code>.*?<code>)[0-9a-f]{64}(</code>)', "`${1}$hash`${2}", 'Singleline')
+        [IO.File]::WriteAllText($f, $html, $utf8)
+    }
+    Write-Host "Website: download\SpeedyCapture-Setup-$version.exe ($mbEn MB, SHA-256 $hash)"
+}
