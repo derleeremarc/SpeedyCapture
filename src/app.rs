@@ -1432,7 +1432,9 @@ impl App {
         let ppx = self.pts_per_px();
         let (padx, pady, _) = render::text_metrics(size, boxed);
         let at = self.to_screen(pos2(pos[0] + padx, pos[1] + pady));
-        let font = egui::FontId::new(size * ppx, egui::FontFamily::Name("annot".into()));
+        // egui misst die Schriftgröße als Geviert (em), ab_glyph beim Einbrennen als
+        // Zeilenhöhe – umrechnen, damit der Text beim Tippen genauso groß ist wie danach
+        let font = egui::FontId::new(size * render::em_scale() * ppx, egui::FontFamily::Name("annot".into()));
         let [bw, _] = render::text_box_size(&text, size, boxed);
         let width = ((bw - padx * 2.0) * ppx + size * ppx).max(40.0);
         let mut finish = false;

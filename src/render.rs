@@ -25,6 +25,15 @@ fn font() -> Option<&'static FontVec> {
     F.get_or_init(|| font_bytes().and_then(|b| FontVec::try_from_vec(b.to_vec()).ok())).as_ref()
 }
 
+/// Verhältnis Geviert (em) zu Zeilenhöhe der Anmerkungsschrift. egui skaliert nach
+/// dem Geviert, ab_glyph (PxScale) nach Ober- plus Unterlänge.
+pub fn em_scale() -> f32 {
+    font()
+        .and_then(|f| f.units_per_em().map(|em| em / f.height_unscaled()))
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(1.0)
+}
+
 // ---------------------------------------------------------------------------
 // Geometrie, die Editor und Export teilen
 
@@ -392,4 +401,14 @@ pub fn flatten(base: &RgbaImage, items: &[Item], scale: f32) -> RgbaImage {
         }
     }
     pixmap_to_rgba(&pm)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn em_scale_plausible() {
+        // Segoe UI Semibold: Zeilenhöhe ≈ 1,33 em -> Verhältnis ≈ 0,75
+        let s = super::em_scale();
+        assert!(s > 0.6 && s <= 1.0, "{s}");
+    }
 }
