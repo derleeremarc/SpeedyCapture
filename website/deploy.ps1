@@ -36,6 +36,10 @@ if ($aktuell.Count -gt 0) {
     Pruefen "Alte Installer entfernen"
 }
 
+# scp übernimmt von Windows aus Ordnerrechte 707 (für alle beschreibbar) – auf 755 korrigieren
+ssh @opt $Server "find $Pfad/public -type d -exec chmod 755 {} +"
+Pruefen "Ordnerrechte setzen"
+
 ssh @opt $Server "cd $Pfad && docker compose up -d 2>&1 && docker ps --filter name=speedycapture-web"
 Pruefen "Container starten"
 Write-Host "Fertig: https://speedycapture.sabineundmarc.ch"
