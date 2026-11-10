@@ -37,6 +37,7 @@ pub const IC_SELECT: &str = "\u{E8B0}";
 pub const IC_MARKER: &str = "\u{E7E6}";
 pub const IC_PEN: &str = "\u{E76D}";
 pub const IC_TEXT: &str = "\u{E8D2}";
+pub const IC_CALLOUT: &str = "\u{E90A}";
 pub const IC_ARROW: &str = "\u{E72A}";
 pub const IC_RECT: &str = "\u{E739}";
 pub const IC_ELLIPSE: &str = "\u{EA3A}";
@@ -74,6 +75,61 @@ pub fn il_c(icon: &str, text: &str, color: Color32) -> WidgetText {
         job.append(text, 7.0, TextFormat { font_id: FontId::proportional(14.0), color, valign: Align::Center, ..Default::default() });
     }
     job.into()
+}
+
+/// Symbol „Überdecken“ wie in SpeedyPDF: Textzeilen, deren rechte Hälfte von einem
+/// Block verdeckt ist. Selbst gezeichnet (Maske, wird eingefärbt), weil die
+/// Symbolschriften nichts Passendes haben.
+fn cover_icon(ctx: &egui::Context) -> TextureHandle {
+    let id = Id::unique("cover_icon_tex");
+    if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return t;
+    }
+    const N: usize = 96; // Raster 24×24 mit 4-fachem Supersampling
+    const SS: usize = 4;
+    let inside = |x: f32, y: f32| -> bool {
+        // Block über der rechten Hälfte der mittleren Zeilen (mit kleinem Abstand rundherum)
+        let block = (11.5..=21.5).contains(&x) && (7.0..=17.0).contains(&y);
+        if block {
+            return true;
+        }
+        if (10.0..=23.0).contains(&x) && (5.5..=18.5).contains(&y) {
+            return false; // Lücke um den Block
+        }
+        // Textzeilen: oberste und unterste laufen durch, die mittleren verschwinden unter dem Block
+        let lines: [(f32, f32); 5] = [(3.5, 21.5), (8.5, 21.5), (12.0, 21.5), (15.5, 21.5), (20.5, 14.0)];
+        lines.iter().any(|&(ly, end)| x >= 2.5 && x <= end && (y - ly).abs() <= 0.9)
+    };
+    let mut px = Vec::with_capacity(N * N);
+    for py in 0..N {
+        for pxx in 0..N {
+            let mut hits = 0;
+            for sy in 0..SS {
+                for sx in 0..SS {
+                    let x = (pxx as f32 + (sx as f32 + 0.5) / SS as f32) * 24.0 / N as f32;
+                    let y = (py as f32 + (sy as f32 + 0.5) / SS as f32) * 24.0 / N as f32;
+                    if inside(x, y) {
+                        hits += 1;
+                    }
+                }
+            }
+            let a = (hits * 255 / (SS * SS)) as u8;
+            px.push(Color32::from_rgba_premultiplied(a, a, a, a));
+        }
+    }
+    let t = ctx.load_texture("cover_icon", ColorImage::new([N, N], px), TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    t
+}
+
+/// Knopfinhalt mit dem Überdecken-Symbol (Größe `s`) und optionalem Text.
+fn cover_button<'a>(ctx: &egui::Context, s: f32, text: &str, color: Color32) -> Button<'a> {
+    let img = egui::Image::new(&cover_icon(ctx)).fit_to_exact_size(vec2(s, s)).tint(color);
+    if text.is_empty() {
+        Button::image(img)
+    } else {
+        Button::image_and_text(img, RichText::new(text).size(14.0).color(color))
+    }
 }
 
 fn icon_btn(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> egui::Response {
@@ -188,11 +244,12 @@ pub fn setup_style(ctx: &egui::Context) {
 }
 
 /// Werkzeuge: (Werkzeug, Symbol, Deutsch, Englisch, Taste)
-const TOOLS: [(Tool, &str, &str, &str, &str); 9] = [
+const TOOLS: [(Tool, &str, &str, &str, &str); 10] = [
     (Tool::Select, IC_SELECT, "Auswählen", "Select", "V"),
     (Tool::Marker, IC_MARKER, "Markieren", "Highlight", "M"),
     (Tool::Pen, IC_PEN, "Stift", "Pen", "P"),
     (Tool::Text, IC_TEXT, "Text", "Text", "T"),
+    (Tool::Callout, IC_CALLOUT, "Hinweis", "Callout", "H"),
     (Tool::Arrow, IC_ARROW, "Pfeil", "Arrow", "A"),
     (Tool::Rect, IC_RECT, "Box", "Box", "R"),
     (Tool::Ellipse, IC_ELLIPSE, "Rund", "Round", "E"),
@@ -440,7 +497,8 @@ impl App {
                 let sel = self.tool == tool;
                 let col = if sel { Color32::WHITE } else { INK };
                 let label = if labels { t(de, en) } else { "" };
-                let b = Button::new(il_c(ic, label, col)).fill(if sel { ACCENT } else { Color32::TRANSPARENT }).min_size(vec2(32.0, 26.0));
+                let b = if tool == Tool::Cover { cover_button(ui.ctx(), 16.0, label, col) } else { Button::new(il_c(ic, label, col)) };
+                let b = b.fill(if sel { ACCENT } else { Color32::TRANSPARENT }).min_size(vec2(32.0, 26.0));
                 let tip = match tool {
                     Tool::Ellipse => t("Runde Box (Ellipse)", "Round box (ellipse)").to_string(),
                     Tool::Rect => t("Eckige Box", "Square box").to_string(),
@@ -572,20 +630,21 @@ impl App {
                     self.s.color = c;
                     self.apply_to_selected(&ctx, |i| i.color = items::COLORS[c].2);
                 }
-                if tool == Tool::Text {
+                if tool == Tool::Text || tool == Tool::Callout {
                     let (mut size, mut boxed) = match sel_item.as_ref().map(|i| &i.kind) {
                         Some(Kind::Text { size, boxed, .. }) => (*size, *boxed),
+                        Some(Kind::Callout { size, .. }) => (*size, true),
                         _ => (self.s.text_size, self.s.text_boxed),
                     };
                     if self.size_input(ui, &mut size, std_sizes().1, 5.0, 6.0, 1.0, t("Schriftgröße", "Font size")) {
                         self.s.text_size = size;
                         self.apply_to_selected(&ctx, |i| {
-                            if let Kind::Text { size: s, .. } = &mut i.kind {
+                            if let Kind::Text { size: s, .. } | Kind::Callout { size: s, .. } = &mut i.kind {
                                 *s = size;
                             }
                         });
                     }
-                    if ui.add(Button::selectable(boxed, il(IC_RECT, t("Box", "Box")))).on_hover_text(t("Text in weißer Box mit farbigem Rahmen", "Text in a white box with a coloured border")).clicked() {
+                    if tool == Tool::Text && ui.add(Button::selectable(boxed, il(IC_RECT, t("Box", "Box")))).on_hover_text(t("Text in weißer Box mit farbigem Rahmen", "Text in a white box with a coloured border")).clicked() {
                         boxed = !boxed;
                         self.s.text_boxed = boxed;
                         self.apply_to_selected(&ctx, |i| {

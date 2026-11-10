@@ -46,7 +46,8 @@ Mails einfügbar; ein Klick auf den Hinweis öffnet den Ordner. Ton wird nicht a
 
 ### Editor
 
-- Werkzeuge: Auswählen (V), **Markieren** (M, Textmarker), **Stift** (P), **Textbox** (T), **Pfeil** (A),
+- Werkzeuge: Auswählen (V), **Markieren** (M, Textmarker), **Stift** (P), **Textbox** (T), **Hinweis** (H, gefüllte
+  Textbox mit Pfeil – an der Zielstelle drücken und zur Box ziehen; Spitze am Griff verschiebbar), **Pfeil** (A),
   **Box eckig** (R, optional abgerundet), **Box rund** (E), **Überdecken** (D), **Weichzeichnen** (B)
 - Farben, Strichstärke, Schriftgröße; Umschalt beim Zeichnen: gerade Linie / 15°-Pfeil / Quadrat / Kreis
 - Anmerkungen bleiben bearbeitbar: anklicken, verschieben, an den Griffen ändern, Entf löscht

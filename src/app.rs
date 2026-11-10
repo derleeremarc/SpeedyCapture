@@ -28,6 +28,7 @@ pub enum Tool {
     Marker,
     Pen,
     Text,
+    Callout,
     Arrow,
     Rect,
     Ellipse,
@@ -42,6 +43,10 @@ impl Tool {
             Tool::Marker => t("Ziehen markiert farbig. Umschalt: gerade Linie.", "Drag to highlight. Shift: straight line."),
             Tool::Pen => t("Freihand zeichnen. Umschalt: gerade Linie.", "Draw freehand. Shift: straight line."),
             Tool::Text => t("Klicken setzt ein Textfeld. Strg+Enter oder Esc beendet die Eingabe.", "Click to place a text box. Ctrl+Enter or Esc finishes typing."),
+            Tool::Callout => t(
+                "Hinweis: an der Stelle drücken, auf die der Pfeil zeigen soll, und zur Box ziehen – dann tippen. Die Spitze lässt sich danach am Griff verschieben.",
+                "Callout: press where the arrow should point and drag to the box – then type. Move the tip later by its handle.",
+            ),
             Tool::Arrow => t("Ziehen zeichnet einen Pfeil. Umschalt: in 15°-Schritten.", "Drag to draw an arrow. Shift: 15° steps."),
             Tool::Rect => t("Ziehen zeichnet eine Box. Umschalt: Quadrat.", "Drag to draw a box. Shift: square."),
             Tool::Ellipse => t("Ziehen zeichnet eine runde Box. Umschalt: Kreis.", "Drag to draw a round box. Shift: circle."),
@@ -550,7 +555,7 @@ impl App {
 
     fn finish_editing(&mut self) {
         if let Some(id) = self.editing.take() {
-            let empty = self.item(id).is_some_and(|i| matches!(&i.kind, Kind::Text { text, .. } if text.trim().is_empty()));
+            let empty = self.item(id).is_some_and(|i| matches!(&i.kind, Kind::Text { text, .. } | Kind::Callout { text, .. } if text.trim().is_empty()));
             if empty {
                 if let Some(d) = &mut self.doc {
                     d.items.retain(|i| i.id != id);
@@ -595,16 +600,19 @@ impl App {
             Kind::Cover { .. } => Tool::Cover,
             Kind::Blur { .. } => Tool::Blur,
             Kind::Text { .. } => Tool::Text,
+            Kind::Callout { .. } => Tool::Callout,
         }
     }
 
-    /// Text-Box (Bildpixel) eines Textelements
+    /// Text-Box (Bildpixel) eines Text- oder Hinweis-Elements
     fn text_rect(it: &Item) -> Option<Rect> {
-        if let Kind::Text { pos, text, size, boxed } = &it.kind {
-            let [w, h] = render::text_box_size(text, *size, *boxed);
-            Some(Rect::from_min_size(pp(*pos), vec2(w, h)))
-        } else {
-            None
+        match &it.kind {
+            Kind::Text { pos, text, size, boxed } => {
+                let [w, h] = render::text_box_size(text, *size, *boxed);
+                Some(Rect::from_min_size(pp(*pos), vec2(w, h)))
+            }
+            Kind::Callout { pos, text, size, .. } => Some(rect_of(render::callout_box(*pos, text, *size))),
+            _ => None,
         }
     }
 
@@ -619,6 +627,11 @@ impl App {
             }
             Kind::Arrow { a, b } => Rect::from_two_pos(pp(*a), pp(*b)).expand(it.width),
             Kind::Text { .. } => Self::text_rect(it).unwrap_or(Rect::NOTHING),
+            Kind::Callout { tip, size, .. } => {
+                let mut r = Self::text_rect(it).unwrap_or(Rect::NOTHING);
+                r.extend_with(pp(*tip));
+                r.expand(size * 0.3)
+            }
             _ => it.rect().map(rect_of).unwrap_or(Rect::NOTHING),
         }
     }
@@ -637,6 +650,10 @@ impl App {
                 let r = rect_of(it.rect().unwrap());
                 r.expand(it.width / 2.0 + tol).contains(p)
             }
+            Kind::Callout { tip, size, .. } => {
+                let b = Self::text_rect(it).unwrap_or(Rect::NOTHING);
+                b.expand(tol * 0.5).contains(p) || dist_to_segment(p, b.center(), pp(*tip)) <= size * 0.45 + tol
+            }
             _ => Self::bounds(it).expand(tol * 0.5).contains(p),
         }
     }
@@ -649,6 +666,7 @@ impl App {
     fn handles(it: &Item) -> Vec<(u8, Pos2)> {
         match &it.kind {
             Kind::Arrow { a, b } => vec![(10, pp(*a)), (11, pp(*b))],
+            Kind::Callout { tip, .. } => vec![(12, pp(*tip))],
             _ => match it.rect() {
                 Some(r) => {
                     let r = rect_of(r);
@@ -877,6 +895,7 @@ impl App {
                 Key::M => Some(Tool::Marker),
                 Key::P => Some(Tool::Pen),
                 Key::T => Some(Tool::Text),
+                Key::H => Some(Tool::Callout),
                 Key::A => Some(Tool::Arrow),
                 Key::R => Some(Tool::Rect),
                 Key::E => Some(Tool::Ellipse),
@@ -1020,6 +1039,7 @@ impl App {
         for it in &d.items {
             let key = match &it.kind {
                 Kind::Text { text, size, boxed, .. } => hash_of(&(text, size.to_bits(), boxed, it.color)),
+                Kind::Callout { text, size, .. } => hash_of(&("callout", text, size.to_bits(), it.color)),
                 Kind::Blur { rect, strength } => hash_of(&(rect.map(|v| v.round() as i32), strength.to_bits())),
                 _ => continue,
             };
@@ -1037,6 +1057,11 @@ impl App {
             match &it.kind {
                 Kind::Text { pos, text, size, boxed } => {
                     let img = render::text_image(text, *size, it.color, *boxed, 1.0);
+                    let tex = ctx.load_texture(format!("item-{}", it.id), to_color_image(&img), TextureOptions::LINEAR);
+                    d.tex.insert(it.id, ItemTex { key, tex, rect: Rect::from_min_size(pp(*pos), vec2(img.width() as f32, img.height() as f32)) });
+                }
+                Kind::Callout { pos, text, size, .. } => {
+                    let img = render::text_image_bg(text, *size, render::callout_text_color(it.color), render::TextBg::Filled(it.color), 1.0);
                     let tex = ctx.load_texture(format!("item-{}", it.id), to_color_image(&img), TextureOptions::LINEAR);
                     d.tex.insert(it.id, ItemTex { key, tex, rect: Rect::from_min_size(pp(*pos), vec2(img.width() as f32, img.height() as f32)) });
                 }
@@ -1115,6 +1140,24 @@ impl App {
                     painter.image(t.tex.id(), tr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
             }
+            Kind::Callout { pos, tip, text, size } => {
+                let b = render::callout_box(*pos, text, *size);
+                if let Some((shaft, head)) = render::callout_arrow(b, *tip, *size) {
+                    painter.add(egui::Shape::convex_polygon(shaft.iter().map(|p| s(*p)).collect(), col, Stroke::NONE));
+                    painter.add(egui::Shape::convex_polygon(head.iter().map(|p| s(*p)).collect(), col, Stroke::NONE));
+                }
+                let r = Rect::from_min_max(s([b[0], b[1]]), s([b[2], b[3]]));
+                match d.tex.get(&it.id) {
+                    Some(t) if self.editing != Some(it.id) => {
+                        let tr = Rect::from_min_size(s(*pos), t.rect.size() * ppx);
+                        painter.image(t.tex.id(), tr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                    }
+                    // beim Tippen (oder bevor die Vorschau fertig ist): nur die gefüllte Box
+                    _ => {
+                        painter.rect_filled(r, size * 0.35 * ppx, col);
+                    }
+                }
+            }
         }
     }
 
@@ -1183,7 +1226,9 @@ impl App {
                 self.drag = Drag::Scrollbar { vertical: false };
             } else if middle || self.space_down || resp.dragged_by(egui::PointerButton::Middle) {
                 self.drag = Drag::Pan;
-            } else if let Some((id, which)) = self.handle_at(p, tol * 1.6) {
+            } else if let Some((id, which)) = self.handle_at(p, tol * 1.6).or_else(|| self.callout_tip_at(p, tol * 1.6)) {
+                // Griff des ausgewählten Elements – oder die Pfeilspitze eines beliebigen Hinweises
+                self.selected = Some(id);
                 self.push_undo();
                 self.drag = Drag::Handle { id, which };
             } else if self.tool == Tool::Select {
@@ -1197,6 +1242,19 @@ impl App {
                         self.selected = None;
                         self.drag = Drag::Pan;
                     }
+                }
+            } else if self.tool == Tool::Callout {
+                let hit = self.item_at(p, tol).filter(|id| self.item(*id).is_some_and(|i| matches!(i.kind, Kind::Callout { .. })));
+                if let Some(id) = hit {
+                    // vorhandenen Hinweis samt Pfeil verschieben
+                    self.selected = Some(id);
+                    self.push_undo();
+                    self.drag = Drag::Move { id, last: p, moved: false };
+                } else {
+                    // Druckpunkt = Pfeilspitze, die Box folgt der Maus
+                    let size = self.s.text_size;
+                    let kind = Kind::Callout { pos: Self::callout_pos_at(p, size), tip: [p.x, p.y], text: String::new(), size };
+                    self.drag = Drag::Draw(Item::new(kind, self.color_for(Tool::Callout), 0.0));
                 }
             } else if self.tool != Tool::Text {
                 let color = self.color_for(self.tool);
@@ -1251,6 +1309,7 @@ impl App {
                             match (&mut it.kind, which) {
                                 (Kind::Arrow { a, .. }, 10) => *a = [p.x, p.y],
                                 (Kind::Arrow { b, .. }, 11) => *b = [p.x, p.y],
+                                (Kind::Callout { tip, .. }, 12) => *tip = [p.x, p.y],
                                 _ => {
                                     if let Some(r) = it.rect() {
                                         let r = norm(r);
@@ -1304,6 +1363,7 @@ impl App {
                             rect[2] = q.x;
                             rect[3] = q.y;
                         }
+                        Kind::Callout { pos, size, .. } => *pos = Self::callout_pos_at(p, *size),
                         _ => {}
                     },
                     Drag::None => {}
@@ -1323,6 +1383,7 @@ impl App {
                             true
                         }
                         Kind::Arrow { a, b } => (a[0] - b[0]).hypot(a[1] - b[1]) > 4.0,
+                        Kind::Callout { .. } => true,
                         _ => {
                             let r = norm(it.rect().unwrap());
                             it.set_rect(r);
@@ -1332,10 +1393,16 @@ impl App {
                     if keep {
                         self.push_undo();
                         let id = it.id;
+                        let is_callout = matches!(it.kind, Kind::Callout { .. });
                         if let Some(d) = &mut self.doc {
                             d.items.push(it);
                         }
                         self.selected = Some(id);
+                        if is_callout {
+                            // gleich lostippen
+                            self.editing = Some(id);
+                            self.edit_focus = true;
+                        }
                         self.mark_changed(&ctx);
                     }
                 }
@@ -1375,6 +1442,18 @@ impl App {
                             None => self.add_text(&ctx, p),
                         }
                     }
+                    Tool::Callout => {
+                        self.finish_editing();
+                        match hit.filter(|id| self.item(*id).is_some_and(|i| matches!(i.kind, Kind::Callout { .. }))) {
+                            Some(id) => {
+                                self.selected = Some(id);
+                                self.push_undo();
+                                self.editing = Some(id);
+                                self.edit_focus = true;
+                            }
+                            None => self.add_callout(&ctx, p),
+                        }
+                    }
                     _ => {
                         if self.editing.is_some() {
                             self.finish_editing();
@@ -1388,7 +1467,7 @@ impl App {
         if resp.double_clicked() {
             if let Some(p) = hover_img {
                 if let Some(id) = self.item_at(p, tol) {
-                    if self.item(id).is_some_and(|i| matches!(i.kind, Kind::Text { .. })) {
+                    if self.item(id).is_some_and(|i| matches!(i.kind, Kind::Text { .. } | Kind::Callout { .. })) {
                         self.push_undo();
                         self.selected = Some(id);
                         self.editing = Some(id);
@@ -1397,6 +1476,17 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Pfeilspitze eines Hinweises (oberster zuerst) – auch ohne Auswahl ziehbar
+    fn callout_tip_at(&self, p: Pos2, tol: f32) -> Option<(u64, u8)> {
+        if !matches!(self.tool, Tool::Select | Tool::Callout) {
+            return None;
+        }
+        self.items().iter().rev().find_map(|it| match &it.kind {
+            Kind::Callout { tip, .. } if (pp(*tip) - p).length() <= tol => Some((it.id, 12)),
+            _ => None,
+        })
     }
 
     fn handle_at(&self, p: Pos2, tol: f32) -> Option<(u64, u8)> {
@@ -1421,6 +1511,28 @@ impl App {
         self.mark_changed(ctx);
     }
 
+    /// Linke obere Ecke einer (leeren) Hinweis-Box, deren Mitte bei `p` liegt
+    fn callout_pos_at(p: Pos2, size: f32) -> P {
+        let [w, h] = render::text_box_size("", size, true);
+        [p.x - w / 2.0, p.y - h / 2.0]
+    }
+
+    /// Hinweis per Klick: Box an der Klickstelle, Pfeil schräg nach links oben
+    fn add_callout(&mut self, ctx: &egui::Context, p: Pos2) {
+        self.push_undo();
+        let size = self.s.text_size;
+        let tip = [p.x - size * 3.0, p.y - size * 2.4];
+        let it = Item::new(Kind::Callout { pos: Self::callout_pos_at(p, size), tip, text: String::new(), size }, self.color_for(Tool::Callout), 0.0);
+        let id = it.id;
+        if let Some(d) = &mut self.doc {
+            d.items.push(it);
+        }
+        self.selected = Some(id);
+        self.editing = Some(id);
+        self.edit_focus = true;
+        self.mark_changed(ctx);
+    }
+
     /// Eingabefeld über dem gerade bearbeiteten Text.
     fn text_editor(&mut self, ui: &mut Ui) {
         let Some(id) = self.editing else { return };
@@ -1428,7 +1540,11 @@ impl App {
             self.editing = None;
             return;
         };
-        let Kind::Text { pos, mut text, size, boxed } = it.kind.clone() else { return };
+        let (pos, mut text, size, boxed, text_color) = match it.kind.clone() {
+            Kind::Text { pos, text, size, boxed } => (pos, text, size, boxed, it.color),
+            Kind::Callout { pos, text, size, .. } => (pos, text, size, true, render::callout_text_color(it.color)),
+            _ => return,
+        };
         let ppx = self.pts_per_px();
         let (padx, pady, _) = render::text_metrics(size, boxed);
         let at = self.to_screen(pos2(pos[0] + padx, pos[1] + pady));
@@ -1441,7 +1557,7 @@ impl App {
         let area = egui::Area::new(egui::Id::unique(("text-edit", id))).fixed_pos(at).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
             let te = egui::TextEdit::multiline(&mut text)
                 .font(font)
-                .text_color(color32(it.color))
+                .text_color(color32(text_color))
                 .frame(egui::Frame::NONE)
                 .margin(egui::Margin::ZERO)
                 .desired_width(width)
@@ -1459,7 +1575,7 @@ impl App {
             r
         });
         let _ = area;
-        if let Some(Item { kind: Kind::Text { text: t0, .. }, .. }) = self.item_mut(id) {
+        if let Some(Item { kind: Kind::Text { text: t0, .. } | Kind::Callout { text: t0, .. }, .. }) = self.item_mut(id) {
             if *t0 != text {
                 *t0 = text;
             }

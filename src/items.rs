@@ -24,6 +24,9 @@ pub enum Kind {
     Blur { rect: R, strength: f32 },
     /// Textfeld; `pos` = linke obere Ecke
     Text { pos: P, text: String, size: f32, boxed: bool },
+    /// Hinweis: gefüllte Textbox mit Pfeil zur Spitze `tip`. Der Pfeil beginnt in der
+    /// Mitte der Box und liegt dahinter – er tritt dort aus, wohin er zeigt.
+    Callout { pos: P, tip: P, text: String, size: f32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -73,6 +76,10 @@ impl Item {
                 mv(b);
             }
             Kind::Text { pos, .. } => mv(pos),
+            Kind::Callout { pos, tip, .. } => {
+                mv(pos);
+                mv(tip);
+            }
             _ => {
                 if let Some(r) = self.rect() {
                     self.set_rect([r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]);

@@ -118,15 +118,79 @@ fn paint_of(c: [u8; 4]) -> Paint<'static> {
     p
 }
 
+/// Hintergrund eines Textfelds
+#[derive(Clone, Copy, PartialEq)]
+pub enum TextBg {
+    None,
+    /// weiß mit farbigem Rahmen
+    Boxed,
+    /// ganz in dieser Farbe gefüllt (Hinweis)
+    Filled([u8; 4]),
+}
+
+/// Textfarbe auf einer gefüllten Box: weiß, auf hellen Farben dunkel
+pub fn callout_text_color(fill: [u8; 4]) -> [u8; 4] {
+    let l = 0.299 * fill[0] as f32 + 0.587 * fill[1] as f32 + 0.114 * fill[2] as f32;
+    if l > 170.0 {
+        [33, 33, 33, 255]
+    } else {
+        [255, 255, 255, 255]
+    }
+}
+
+/// Box eines Hinweises (Bildpixel) – passt sich dem Text an
+pub fn callout_box(pos: P, text: &str, size: f32) -> R {
+    let [w, h] = text_box_size(text, size, true);
+    [pos[0], pos[1], pos[0] + w, pos[1] + h]
+}
+
+/// Pfeil eines Hinweises: Schaft (4 Punkte) und Spitze (3 Punkte), von der Boxmitte zur
+/// Spitze. `None`, wenn die Spitze in der Box liegt.
+pub fn callout_arrow(b: R, tip: P, size: f32) -> Option<([P; 4], [P; 3])> {
+    let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+    let inside = tip[0] > b[0] && tip[0] < b[2] && tip[1] > b[1] && tip[1] < b[3];
+    let (dx, dy) = (tip[0] - c[0], tip[1] - c[1]);
+    let len = (dx * dx + dy * dy).sqrt();
+    if inside || len < 1.0 {
+        return None;
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let (nx, ny) = (-uy, ux);
+    let sw = size * 0.28;
+    let hw = size * 0.72;
+    let hl = (size * 1.2).min(len * 0.5);
+    let base = [tip[0] - ux * hl, tip[1] - uy * hl];
+    let shaft = [
+        [c[0] + nx * sw, c[1] + ny * sw],
+        [base[0] + nx * sw, base[1] + ny * sw],
+        [base[0] - nx * sw, base[1] - ny * sw],
+        [c[0] - nx * sw, c[1] - ny * sw],
+    ];
+    let head = [tip, [base[0] + nx * hw, base[1] + ny * hw], [base[0] - nx * hw, base[1] - ny * hw]];
+    Some((shaft, head))
+}
+
 /// Textfeld als Bild (im Maßstab `scale`), transparent außerhalb des Felds.
 pub fn text_image(text: &str, size: f32, color: [u8; 4], boxed: bool, scale: f32) -> RgbaImage {
+    text_image_bg(text, size, color, if boxed { TextBg::Boxed } else { TextBg::None }, scale)
+}
+
+/// Textfeld mit wählbarem Hintergrund; `color` ist die Textfarbe (bei `Boxed` auch der Rahmen).
+pub fn text_image_bg(text: &str, size: f32, color: [u8; 4], bg: TextBg, scale: f32) -> RgbaImage {
+    let boxed = bg != TextBg::None;
     let px_size = size * scale;
     let [bw, bh] = text_box_size(text, size, boxed);
     let (w, h) = (((bw * scale).ceil() as u32).max(1), ((bh * scale).ceil() as u32).max(1));
     let Some(mut pm) = Pixmap::new(w, h) else { return RgbaImage::new(1, 1) };
     let (padx, pady, border) = text_metrics(size, boxed);
     let (padx, pady, border) = (padx * scale, pady * scale, border * scale);
-    if boxed {
+    if let TextBg::Filled(fill) = bg {
+        let r = (size * 0.35 * scale).min(w as f32 / 2.0).min(h as f32 / 2.0);
+        if let Some(path) = rounded_rect_path(0.0, 0.0, w as f32, h as f32, r) {
+            pm.fill_path(&path, &paint_of(fill), FillRule::Winding, Transform::identity(), None);
+        }
+    }
+    if bg == TextBg::Boxed {
         let r = (size * 0.35 * scale).min(w as f32 / 2.0).min(h as f32 / 2.0);
         let inset = border / 2.0;
         if let Some(path) = rounded_rect_path(inset, inset, w as f32 - inset, h as f32 - inset, r) {
@@ -397,6 +461,33 @@ pub fn flatten(base: &RgbaImage, items: &[Item], scale: f32) -> RgbaImage {
                     );
                 }
             }
+            Kind::Callout { pos, tip, text, size } => {
+                let b = callout_box(*pos, text, *size);
+                if let Some((shaft, head)) = callout_arrow(b, *tip, *size) {
+                    for poly in [&shaft[..], &head[..]] {
+                        let mut pb = PathBuilder::new();
+                        pb.move_to(poly[0][0], poly[0][1]);
+                        for q in &poly[1..] {
+                            pb.line_to(q[0], q[1]);
+                        }
+                        pb.close();
+                        if let Some(path) = pb.finish() {
+                            pm.fill_path(&path, &paint, FillRule::Winding, tf, None);
+                        }
+                    }
+                }
+                let img = text_image_bg(text, *size, callout_text_color(it.color), TextBg::Filled(it.color), scale);
+                if let Some(tp) = rgba_to_pixmap(&img) {
+                    pm.draw_pixmap(
+                        (pos[0] * scale).round() as i32,
+                        (pos[1] * scale).round() as i32,
+                        tp.as_ref(),
+                        &PixmapPaint::default(),
+                        Transform::identity(),
+                        None,
+                    );
+                }
+            }
             Kind::Blur { .. } => {}
         }
     }
@@ -405,6 +496,40 @@ pub fn flatten(base: &RgbaImage, items: &[Item], scale: f32) -> RgbaImage {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn callout_box_arrow_and_flatten() {
+        use crate::items::{Item, Kind};
+        let size = 20.0;
+        let pos = [100.0, 100.0];
+        let b = super::callout_box(pos, "Hallo", size);
+        assert!(b[2] > b[0] + 40.0 && b[3] > b[1] + 20.0);
+        // Spitze in der Box: kein Pfeil
+        assert!(super::callout_arrow(b, [b[0] + 5.0, b[1] + 5.0], size).is_none());
+        // Spitze links oben: Pfeil vorhanden, Spitze exakt am Ziel
+        let (_, head) = super::callout_arrow(b, [30.0, 30.0], size).unwrap();
+        assert_eq!(head[0], [30.0, 30.0]);
+        // Einbrennen: Box und Pfeil rot, Hintergrund bleibt weiß
+        let base = image::RgbaImage::from_pixel(300, 220, image::Rgba([255, 255, 255, 255]));
+        let it = Item::new(Kind::Callout { pos, tip: [30.0, 30.0], text: "Hallo".into(), size }, [229, 57, 53, 255], 0.0);
+        let out = super::flatten(&base, &[it], 1.0);
+        let red = |x: u32, y: u32| {
+            let p = out.get_pixel(x, y);
+            p[0] > 200 && p[1] < 100 && p[2] < 100
+        };
+        assert!(red(b[0] as u32 + 3, (b[1] + b[3]) as u32 / 2), "Box nicht gefüllt");
+        assert!(red(36, 36), "Pfeilspitze fehlt");
+        assert!(!red(280, 200), "Hintergrund verändert");
+        // weiße Schrift in der Box
+        let white = (b[0] as u32..b[2] as u32).any(|x| out.get_pixel(x, ((b[1] + b[3]) / 2.0) as u32)[1] > 200);
+        assert!(white, "Text fehlt");
+    }
+
+    #[test]
+    fn callout_text_color_contrast() {
+        assert_eq!(super::callout_text_color([229, 57, 53, 255]), [255, 255, 255, 255]);
+        assert_eq!(super::callout_text_color([253, 216, 53, 255]), [33, 33, 33, 255]);
+    }
+
     #[test]
     fn em_scale_plausible() {
         // Segoe UI Semibold: Zeilenhöhe ≈ 1,33 em -> Verhältnis ≈ 0,75
