@@ -38,7 +38,8 @@ Gleicher Server und gleicher Caddy wie bei SpeedyPDF. DNS `speedycapture.sabineu
    docker exec -w /etc/caddy proxy-caddy-1 caddy reload
    ```
 
-Spätere Änderungen: einfach `deploy.ps1` erneut ausführen.
+Spätere Änderungen: einfach `deploy.ps1` erneut ausführen. Es entfernt dabei auf dem Server alte Installer, die
+lokal nicht mehr in `public/download` liegen.
 
 ## Screenshots
 
