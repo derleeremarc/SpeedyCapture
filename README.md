@@ -50,6 +50,11 @@ Mails einfügbar; ein Klick auf den Hinweis öffnet den Ordner. Ton wird nicht a
   Textbox mit Pfeil – an der Zielstelle drücken und zur Box ziehen; Spitze am Griff verschiebbar), **Pfeil** (A),
   **Box eckig** (R, optional abgerundet), **Box rund** (E), **Überdecken** (D), **Weichzeichnen** (B)
 - Farben, Strichstärke, Schriftgröße; Umschalt beim Zeichnen: gerade Linie / 15°-Pfeil / Quadrat / Kreis
+- **Zuschneiden** (C): Rahmen an 8 Griffen anpassen oder neu aufziehen, Enter/Doppelklick übernimmt, Esc setzt zurück
+- **Bild einfügen** (Strg+V) in den offenen Screenshot: Ecken ändern die Größe (Umschalt: frei), Kantenmitten
+  schneiden das Bild zu (wieder aufziehbar). Strg+Umschalt+V öffnet die Zwischenablage als neuen Screenshot
+- **Einbacken** (Schloss-Knopf, Strg+B; Menü: „Alle Anmerkungen einbacken“): fest ins Bild übernehmen, damit
+  nichts mehr versehentlich verschoben wird – Rückgängig geht weiterhin
 - Anmerkungen bleiben bearbeitbar: anklicken, verschieben, an den Griffen ändern, Entf löscht
 - Rückgängig/Wiederholen (Strg+Z / Strg+Y), Zoom (Strg+Mausrad, Strg+0 einpassen, Strg+1 = 100 %)
 - **Kopieren** (Strg+C) als Bild in die Zwischenablage, **Speichern** (Strg+S) als PNG/JPG/BMP/WebP
@@ -101,6 +106,7 @@ Icon neu erzeugen (aus `assets/speedycapture.svg`): `cd tools/mkicon; cargo run 
 | `src/render.rs` | Anmerkungen einbrennen (tiny-skia, ab_glyph) |
 | `src/app.rs`, `src/app/ui.rs` | Editor (egui) |
 | `src/history.rs` | Verlauf der letzten Screenshots |
+| `src/images.rs` | Eingefügte Bilder (`img-<schlüssel>.png` im Verlauf) |
 
 Hinweis: winit meldet die Tastatur für „Raw Input“ an; solange das Editorfenster den Fokus hat, ruft Windows
 dann keine globalen Tastatur-Hooks auf. `winsys::drop_raw_keyboard()` meldet sie deshalb wieder ab.

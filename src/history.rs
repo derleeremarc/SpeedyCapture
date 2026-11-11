@@ -68,7 +68,8 @@ pub fn list() -> Vec<String> {
                 .filter_map(|e| {
                     let name = e.file_name().to_string_lossy().to_string();
                     let id = name.strip_suffix(".png")?;
-                    (!id.ends_with(".thumb")).then(|| id.to_string())
+                    // Vorschaubilder und eingefügte Bilder sind keine eigenen Einträge
+                    (!id.ends_with(".thumb") && !id.starts_with("img-")).then(|| id.to_string())
                 })
                 .collect()
         })

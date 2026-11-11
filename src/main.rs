@@ -15,6 +15,7 @@ mod export;
 mod history;
 mod hook;
 mod i18n;
+mod images;
 mod items;
 mod overlay;
 mod render;

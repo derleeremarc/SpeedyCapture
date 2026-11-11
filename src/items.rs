@@ -27,6 +27,9 @@ pub enum Kind {
     /// Hinweis: gefüllte Textbox mit Pfeil zur Spitze `tip`. Der Pfeil beginnt in der
     /// Mitte der Box und liegt dahinter – er tritt dort aus, wohin er zeigt.
     Callout { pos: P, tip: P, text: String, size: f32 },
+    /// Eingefügtes Bild: angezeigt in `rect`, Ausschnitt `crop` (Pixel des Quellbilds),
+    /// Pixel im Bildspeicher unter dem Schlüssel `src`
+    Image { rect: R, src: String, crop: R },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -52,14 +55,14 @@ impl Item {
     /// Rechteck-artige Elemente: ihr Rechteck
     pub fn rect(&self) -> Option<R> {
         match &self.kind {
-            Kind::Rect { rect, .. } | Kind::Ellipse { rect } | Kind::Cover { rect } | Kind::Blur { rect, .. } => Some(*rect),
+            Kind::Rect { rect, .. } | Kind::Ellipse { rect } | Kind::Cover { rect } | Kind::Blur { rect, .. } | Kind::Image { rect, .. } => Some(*rect),
             _ => None,
         }
     }
 
     pub fn set_rect(&mut self, r: R) {
         match &mut self.kind {
-            Kind::Rect { rect, .. } | Kind::Ellipse { rect } | Kind::Cover { rect } | Kind::Blur { rect, .. } => *rect = norm(r),
+            Kind::Rect { rect, .. } | Kind::Ellipse { rect } | Kind::Cover { rect } | Kind::Blur { rect, .. } | Kind::Image { rect, .. } => *rect = norm(r),
             _ => {}
         }
     }

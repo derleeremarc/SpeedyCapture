@@ -9,7 +9,7 @@ use crate::events::{self, Event};
 use crate::i18n::{self, t, Lang};
 use crate::items::{self, norm, Item, Kind, P, R};
 use crate::settings::{self, Settings};
-use crate::{export, history, hook, render, tray, winsys};
+use crate::{export, history, hook, images, render, tray, winsys};
 use egui::{pos2, vec2, Color32, ColorImage, Key, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Ui, Vec2};
 use image::RgbaImage;
 use std::collections::{HashMap, HashSet};
@@ -27,6 +27,7 @@ pub enum Tool {
     Select,
     Marker,
     Pen,
+    Crop,
     Text,
     Callout,
     Arrow,
@@ -39,7 +40,14 @@ pub enum Tool {
 impl Tool {
     fn hint(self) -> &'static str {
         match self {
-            Tool::Select => t("Klicken wählt eine Anmerkung, Ziehen verschiebt sie. Entf löscht. Auf freier Fläche ziehen verschiebt die Ansicht.", "Click selects an annotation, drag moves it. Del deletes. Drag on empty space to pan."),
+            Tool::Select => t(
+                "Klicken wählt, Ziehen verschiebt, Entf löscht. Eingefügte Bilder: Ecken ändern die Größe, Kantenmitten schneiden zu.",
+                "Click selects, drag moves, Del deletes. Pasted images: corners resize, edge centres crop.",
+            ),
+            Tool::Crop => t(
+                "Rahmen an den Griffen anpassen oder neu aufziehen. Enter oder Doppelklick schneidet zu, Esc setzt zurück.",
+                "Adjust the frame by its handles or drag a new one. Enter or double-click crops, Esc resets.",
+            ),
             Tool::Marker => t("Ziehen markiert farbig. Umschalt: gerade Linie.", "Drag to highlight. Shift: straight line."),
             Tool::Pen => t("Freihand zeichnen. Umschalt: gerade Linie.", "Draw freehand. Shift: straight line."),
             Tool::Text => t("Klicken setzt ein Textfeld. Strg+Enter oder Esc beendet die Eingabe.", "Click to place a text box. Ctrl+Enter or Esc finishes typing."),
@@ -70,6 +78,13 @@ struct ItemTex {
     rect: Rect,
 }
 
+/// Rückgängig-Schritt: Anmerkungen und Bild (das Bild nur als geteilte Referenz)
+#[derive(Clone)]
+struct Snap {
+    items: Vec<Item>,
+    base: Arc<RgbaImage>,
+}
+
 pub struct Doc {
     /// ID im Verlauf (None: von außen geöffnete Datei)
     id: Option<String>,
@@ -82,6 +97,8 @@ pub struct Doc {
     changed: bool,
     changed_at: f64,
     saved_path: Option<PathBuf>,
+    /// Bild selbst geändert (zugeschnitten/eingebacken) – beim Sichern neu schreiben
+    base_dirty: bool,
 }
 
 #[derive(Clone)]
@@ -96,6 +113,12 @@ enum Drag {
     Pan,
     /// Bildlaufleiste ziehen
     Scrollbar { vertical: bool },
+    /// Zuschnitt: Griff (0–3 Ecken lo/ro/ru/lu, 4–7 Kanten oben/rechts/unten/links)
+    Crop { which: u8 },
+    /// Zuschnitt-Rahmen verschieben
+    CropMove { last: Pos2 },
+    /// Zuschnitt-Rahmen neu aufziehen
+    CropNew { start: Pos2 },
 }
 
 pub struct App {
@@ -115,8 +138,8 @@ pub struct App {
     fit: bool,
     /// Bildlauf in Punkten (linke obere Ecke des sichtbaren Ausschnitts)
     pan: Vec2,
-    undo: Vec<Vec<Item>>,
-    redo: Vec<Vec<Item>>,
+    undo: Vec<Snap>,
+    redo: Vec<Snap>,
     drag: Drag,
     selected: Option<u64>,
     editing: Option<u64>,
@@ -139,6 +162,8 @@ pub struct App {
     /// War noch nie sichtbar (Start im Hintergrund): beim ersten Zeigen Größe prüfen
     never_shown: bool,
     size_check: bool,
+    /// Zuschnitt-Rahmen (Bildpixel), solange das Werkzeug „Zuschneiden“ aktiv ist
+    crop_rect: Option<R>,
     /// Element-ID, für die während der laufenden Zieh-Bewegung (Regler) schon ein Rückgängig-Schritt angelegt ist
     option_undo: Option<u64>,
 }
@@ -191,6 +216,8 @@ impl App {
                 _ => 0,
             }
         };
+        // nicht mehr benötigte eingefügte Bilder entfernen
+        std::thread::spawn(images::cleanup);
         // Sonst erreicht der Tastatur-Hook nichts, solange der Editor den Fokus hat
         winsys::drop_raw_keyboard();
         let s = settings::get();
@@ -235,6 +262,7 @@ impl App {
             never_shown: start_hidden,
             size_check: false,
             option_undo: None,
+            crop_rect: None,
         };
         // Beim normalen Start den letzten Screenshot zeigen
         if !app.pending_files.is_empty() {
@@ -332,7 +360,9 @@ impl App {
             changed: false,
             changed_at: 0.0,
             saved_path: None,
+            base_dirty: false,
         });
+        self.crop_rect = (self.tool == Tool::Crop).then(|| self.full_rect());
         self.undo.clear();
         self.redo.clear();
         self.selected = None;
@@ -380,11 +410,47 @@ impl App {
         }
     }
 
+    fn clipboard_image() -> Option<RgbaImage> {
+        let mut cb = arboard::Clipboard::new().ok()?;
+        let img = cb.get_image().ok()?;
+        RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())
+    }
+
+    /// Bild aus der Zwischenablage in den offenen Screenshot einfügen (sonst als neuen).
+    pub(super) fn paste_into(&mut self, ctx: &egui::Context) {
+        if self.doc.is_none() {
+            self.paste_image(ctx);
+            return;
+        }
+        let Some(rgba) = Self::clipboard_image() else {
+            self.status = t("In der Zwischenablage ist kein Bild.", "There is no image on the clipboard.").into();
+            return;
+        };
+        let (w, h) = (rgba.width() as f32, rgba.height() as f32);
+        let base = self.img_size();
+        // höchstens 80 % des Screenshots, sonst Originalgröße
+        let s = (base.x * 0.8 / w).min(base.y * 0.8 / h).min(1.0);
+        let (dw, dh) = (w * s, h * s);
+        let c = if self.canvas_rect.is_positive() { self.to_img(self.canvas_rect.center()) } else { pos2(base.x / 2.0, base.y / 2.0) };
+        let x0 = (c.x - dw / 2.0).clamp(0.0, (base.x - dw).max(0.0));
+        let y0 = (c.y - dh / 2.0).clamp(0.0, (base.y - dh).max(0.0));
+        let key = images::insert(rgba);
+        self.finish_editing();
+        self.push_undo();
+        let it = Item::new(Kind::Image { rect: [x0, y0, x0 + dw, y0 + dh], src: key, crop: [0.0, 0.0, w, h] }, [0, 0, 0, 0], 0.0);
+        let id = it.id;
+        if let Some(d) = &mut self.doc {
+            d.items.push(it);
+        }
+        self.select_tool(Tool::Select);
+        self.selected = Some(id);
+        self.mark_changed(ctx);
+        self.status = t("Bild eingefügt – Ecken ändern die Größe, Kantenmitten schneiden zu.", "Image pasted – corners resize, edge centres crop.").into();
+    }
+
     /// Bild aus der Zwischenablage als neuen Screenshot übernehmen.
-    fn paste_image(&mut self, ctx: &egui::Context) {
-        let Ok(mut cb) = arboard::Clipboard::new() else { return };
-        let Ok(img) = cb.get_image() else { return };
-        let Some(rgba) = RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned()) else { return };
+    pub(super) fn paste_image(&mut self, ctx: &egui::Context) {
+        let Some(rgba) = Self::clipboard_image() else { return };
         let id = history::new_id();
         let max = self.s.history_max;
         let img = Arc::new(rgba);
@@ -409,6 +475,7 @@ impl App {
 
     fn delete_history(&mut self, ctx: &egui::Context, id: &str) {
         history::delete(id);
+        images::cleanup();
         self.history.retain(|h| h != id);
         self.thumbs.remove(id);
         if self.doc.as_ref().and_then(|d| d.id.as_deref()) == Some(id) {
@@ -430,6 +497,9 @@ impl App {
         }
         d.changed = false;
         let Some(id) = d.id.clone() else { return };
+        if std::mem::take(&mut d.base_dirty) {
+            let _ = history::save_png_fast(&d.base, &history::png_path(&id));
+        }
         history::save_items(&id, &d.items);
         let base = history::thumbnail(&d.base);
         let scale = base.width() as f32 / d.base.width() as f32;
@@ -512,7 +582,7 @@ impl App {
 
     fn push_undo(&mut self) {
         let Some(d) = &self.doc else { return };
-        self.undo.push(d.items.clone());
+        self.undo.push(Snap { items: d.items.clone(), base: d.base.clone() });
         if self.undo.len() > MAX_UNDO {
             self.undo.remove(0);
         }
@@ -532,10 +602,90 @@ impl App {
         let Some(d) = &mut self.doc else { return };
         let (from, to) = if undo { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
         if let Some(prev) = from.pop() {
-            to.push(std::mem::replace(&mut d.items, prev));
+            let image_changed = !Arc::ptr_eq(&prev.base, &d.base);
+            to.push(Snap { items: std::mem::replace(&mut d.items, prev.items), base: d.base.clone() });
+            if image_changed {
+                self.set_base(ctx, prev.base);
+            }
             self.selected = None;
             self.mark_changed(ctx);
         }
+    }
+
+    /// Bild ersetzen (Zuschneiden, Einbacken, Rückgängig): Kacheln neu, Vorschauen neu.
+    fn set_base(&mut self, ctx: &egui::Context, base: Arc<RgbaImage>) {
+        let Some(d) = &mut self.doc else { return };
+        d.tiles = Self::make_tiles(ctx, &base, &d.name);
+        d.base = base;
+        d.tex.clear();
+        d.base_dirty = true;
+        if self.tool == Tool::Crop {
+            self.crop_rect = Some(self.full_rect());
+        }
+        self.mark_changed(ctx);
+    }
+
+    fn full_rect(&self) -> R {
+        let s = self.img_size();
+        [0.0, 0.0, s.x, s.y]
+    }
+
+    /// Werkzeug wählen (Zuschneiden beginnt mit dem ganzen Bild)
+    pub(super) fn select_tool(&mut self, tool: Tool) {
+        self.finish_editing();
+        self.tool = tool;
+        self.crop_rect = if tool == Tool::Crop && self.doc.is_some() { Some(self.full_rect()) } else { None };
+        if tool != Tool::Select {
+            self.selected = None;
+        }
+    }
+
+    /// Zuschnitt übernehmen: Bild beschneiden, Anmerkungen mitverschieben.
+    pub(super) fn apply_crop(&mut self, ctx: &egui::Context) {
+        let Some(r) = self.crop_rect else { return };
+        let Some(base) = self.doc.as_ref().map(|d| d.base.clone()) else { return };
+        let (w, h) = base.dimensions();
+        let r = norm(r);
+        let x0 = r[0].round().clamp(0.0, w as f32 - 1.0) as u32;
+        let y0 = r[1].round().clamp(0.0, h as f32 - 1.0) as u32;
+        let x1 = (r[2].round() as u32).clamp(x0 + 1, w);
+        let y1 = (r[3].round() as u32).clamp(y0 + 1, h);
+        if (x0, y0, x1, y1) == (0, 0, w, h) {
+            return;
+        }
+        self.push_undo();
+        let cropped = image::imageops::crop_imm(&*base, x0, y0, x1 - x0, y1 - y0).to_image();
+        if let Some(d) = &mut self.doc {
+            for it in &mut d.items {
+                it.translate(-(x0 as f32), -(y0 as f32));
+            }
+        }
+        self.set_base(ctx, Arc::new(cropped));
+        self.fit = true;
+        self.status = format!("{} {} × {} px", t("Zugeschnitten auf", "Cropped to"), x1 - x0, y1 - y0);
+    }
+
+    /// Anmerkungen fest ins Bild übernehmen (`None`: alle).
+    pub(super) fn bake(&mut self, ctx: &egui::Context, id: Option<u64>) {
+        self.finish_editing();
+        let Some(d) = &self.doc else { return };
+        let base = d.base.clone();
+        let baked: Vec<Item> = d.items.iter().filter(|i| id.is_none_or(|x| x == i.id)).cloned().collect();
+        if baked.is_empty() {
+            return;
+        }
+        self.push_undo();
+        let img = render::flatten(&base, &baked, 1.0);
+        if let Some(d) = &mut self.doc {
+            d.items.retain(|i| id.is_some_and(|x| x != i.id));
+        }
+        self.selected = None;
+        self.set_base(ctx, Arc::new(img));
+        self.status = if id.is_some() {
+            t("Element eingebacken – es ist jetzt fester Teil des Bilds.", "Element baked in – it is now a fixed part of the image.").into()
+        } else {
+            t("Alle Anmerkungen eingebacken.", "All annotations baked in.").into()
+        };
     }
 
     fn delete_item(&mut self, ctx: &egui::Context, id: u64) {
@@ -560,7 +710,7 @@ impl App {
                 if let Some(d) = &mut self.doc {
                     d.items.retain(|i| i.id != id);
                     // Undo-Schritt des leeren Felds verwerfen
-                    if self.undo.last().is_some_and(|u| u.len() == d.items.len() && *u == d.items) {
+                    if self.undo.last().is_some_and(|u| u.items.len() == d.items.len() && u.items == d.items) {
                         self.undo.pop();
                     }
                 }
@@ -601,6 +751,7 @@ impl App {
             Kind::Blur { .. } => Tool::Blur,
             Kind::Text { .. } => Tool::Text,
             Kind::Callout { .. } => Tool::Callout,
+            Kind::Image { .. } => Tool::Select,
         }
     }
 
@@ -667,6 +818,20 @@ impl App {
         match &it.kind {
             Kind::Arrow { a, b } => vec![(10, pp(*a)), (11, pp(*b))],
             Kind::Callout { tip, .. } => vec![(12, pp(*tip))],
+            Kind::Image { rect, .. } => {
+                let r = rect_of(*rect);
+                let c = r.center();
+                vec![
+                    (0, r.left_top()),
+                    (1, r.right_top()),
+                    (2, r.right_bottom()),
+                    (3, r.left_bottom()),
+                    (20, pos2(c.x, r.min.y)),
+                    (21, pos2(r.max.x, c.y)),
+                    (22, pos2(c.x, r.max.y)),
+                    (23, pos2(r.min.x, c.y)),
+                ]
+            }
             _ => match it.rect() {
                 Some(r) => {
                     let r = rect_of(r);
@@ -870,7 +1035,12 @@ impl App {
             self.copy();
         }
         if pasted {
-            self.paste_image(ctx);
+            // Strg+V: ins offene Bild einfügen; Strg+Umschalt+V: als neuen Screenshot
+            if mods.shift {
+                self.paste_image(ctx);
+            } else {
+                self.paste_into(ctx);
+            }
         }
         for key in keys {
             if mods.command {
@@ -883,6 +1053,11 @@ impl App {
                     Key::O => self.dialog_open(ctx),
                     Key::N => self.start_capture(ctx, tray::Cmd::Capture),
                     Key::Num0 => self.fit = true,
+                    Key::B => {
+                        if let Some(id) = self.selected {
+                            self.bake(ctx, Some(id));
+                        }
+                    }
                     Key::Num1 => self.set_zoom(1.0, None),
                     Key::Plus | Key::Equals => self.set_zoom(self.zoom * 1.25, None),
                     Key::Minus => self.set_zoom(self.zoom / 1.25, None),
@@ -896,6 +1071,7 @@ impl App {
                 Key::P => Some(Tool::Pen),
                 Key::T => Some(Tool::Text),
                 Key::H => Some(Tool::Callout),
+                Key::C => Some(Tool::Crop),
                 Key::A => Some(Tool::Arrow),
                 Key::R => Some(Tool::Rect),
                 Key::E => Some(Tool::Ellipse),
@@ -904,7 +1080,7 @@ impl App {
                 _ => None,
             };
             if let Some(tl) = tool {
-                self.tool = tl;
+                self.select_tool(tl);
                 continue;
             }
             match key {
@@ -916,10 +1092,13 @@ impl App {
                 Key::Escape => {
                     if !matches!(self.drag, Drag::None) {
                         self.drag = Drag::None;
+                    } else if self.tool == Tool::Crop {
+                        self.crop_rect = Some(self.full_rect());
                     } else {
                         self.selected = None;
                     }
                 }
+                Key::Enter if self.tool == Tool::Crop => self.apply_crop(ctx),
                 Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown if self.selected.is_some() => {
                     let step = if mods.shift { 10.0 } else { 1.0 };
                     let (dx, dy) = match key {
@@ -991,8 +1170,37 @@ impl App {
             self.paint_item(&painter, it);
         }
 
+        // Zuschnitt-Rahmen
+        if let (Tool::Crop, Some(c)) = (self.tool, self.crop_rect) {
+            let c = norm(c);
+            let cr = Rect::from_min_max(self.to_screen(pos2(c[0], c[1])), self.to_screen(pos2(c[2], c[3])));
+            let dim = Color32::from_black_alpha(150);
+            let ir = img_rect;
+            for r in [
+                Rect::from_min_max(ir.min, pos2(ir.max.x, cr.min.y)),
+                Rect::from_min_max(pos2(ir.min.x, cr.max.y), ir.max),
+                Rect::from_min_max(pos2(ir.min.x, cr.min.y), pos2(cr.min.x, cr.max.y)),
+                Rect::from_min_max(pos2(cr.max.x, cr.min.y), pos2(ir.max.x, cr.max.y)),
+            ] {
+                if r.is_positive() {
+                    painter.rect_filled(r, 0.0, dim);
+                }
+            }
+            painter.rect_stroke(cr, 0.0, Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Outside);
+            for (_, h) in Self::crop_handles(c) {
+                let hr = Rect::from_center_size(self.to_screen(h), vec2(11.0, 11.0));
+                painter.rect_filled(hr, 2.0, Color32::WHITE);
+                painter.rect_stroke(hr, 2.0, Stroke::new(1.5, ACCENT), egui::StrokeKind::Inside);
+            }
+            let label = format!("{} × {}", (c[2] - c[0]).round(), (c[3] - c[1]).round());
+            let galley = painter.layout_no_wrap(label, egui::FontId::proportional(13.0), Color32::WHITE);
+            let at = pos2(cr.min.x, (cr.min.y - galley.size().y - 10.0).max(avail.min.y + 4.0));
+            painter.rect_filled(Rect::from_min_size(at, galley.size() + vec2(12.0, 6.0)), 6.0, Color32::from_rgb(24, 26, 30));
+            painter.galley(at + vec2(6.0, 3.0), galley, Color32::WHITE);
+        }
+
         // Auswahl
-        if let Some(it) = self.selected.and_then(|id| self.item(id)) {
+        if let Some(it) = self.selected.and_then(|id| self.item(id)).filter(|_| self.tool != Tool::Crop) {
             if self.editing != Some(it.id) {
                 let b = Self::bounds(it);
                 let sr = Rect::from_min_max(self.to_screen(b.min), self.to_screen(b.max)).expand(4.0);
@@ -1040,6 +1248,7 @@ impl App {
             let key = match &it.kind {
                 Kind::Text { text, size, boxed, .. } => hash_of(&(text, size.to_bits(), boxed, it.color)),
                 Kind::Callout { text, size, .. } => hash_of(&("callout", text, size.to_bits(), it.color)),
+                Kind::Image { src, .. } => hash_of(&("image", src)),
                 Kind::Blur { rect, strength } => hash_of(&(rect.map(|v| v.round() as i32), strength.to_bits())),
                 _ => continue,
             };
@@ -1064,6 +1273,22 @@ impl App {
                     let img = render::text_image_bg(text, *size, render::callout_text_color(it.color), render::TextBg::Filled(it.color), 1.0);
                     let tex = ctx.load_texture(format!("item-{}", it.id), to_color_image(&img), TextureOptions::LINEAR);
                     d.tex.insert(it.id, ItemTex { key, tex, rect: Rect::from_min_size(pp(*pos), vec2(img.width() as f32, img.height() as f32)) });
+                }
+                Kind::Image { src, .. } => {
+                    if let Some(img) = images::get(src) {
+                        // ganze Quelle als Textur (Ausschnitt per UV), sehr große verkleinert
+                        let (w, h) = img.dimensions();
+                        let s = (4096.0 / w.max(h) as f32).min(1.0);
+                        let small;
+                        let shown: &RgbaImage = if s < 1.0 {
+                            small = image::imageops::resize(&*img, ((w as f32 * s) as u32).max(1), ((h as f32 * s) as u32).max(1), image::imageops::FilterType::Triangle);
+                            &small
+                        } else {
+                            &img
+                        };
+                        let tex = ctx.load_texture(format!("item-{}", it.id), to_color_image(shown), TextureOptions::LINEAR);
+                        d.tex.insert(it.id, ItemTex { key, tex, rect: Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32)) });
+                    }
                 }
                 Kind::Blur { rect, strength } => {
                     if let Some((patch, at)) = render::blur_patch(&d.base, *rect, *strength) {
@@ -1138,6 +1363,20 @@ impl App {
                 } else if let Some(t) = d.tex.get(&it.id) {
                     let tr = Rect::from_min_size(s(*pos), t.rect.size() * ppx);
                     painter.image(t.tex.id(), tr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                }
+            }
+            Kind::Image { rect, crop, .. } => {
+                let r = Rect::from_min_max(s([rect[0], rect[1]]), s([rect[2], rect[3]]));
+                match d.tex.get(&it.id) {
+                    Some(t) => {
+                        let src = t.rect.size();
+                        let c = norm(*crop);
+                        let uv = Rect::from_min_max(pos2(c[0] / src.x, c[1] / src.y), pos2(c[2] / src.x, c[3] / src.y));
+                        painter.image(t.tex.id(), r, uv, Color32::WHITE);
+                    }
+                    None => {
+                        painter.rect_filled(r, 0.0, Color32::from_rgb(220, 222, 226));
+                    }
                 }
             }
             Kind::Callout { pos, tip, text, size } => {
@@ -1226,6 +1465,14 @@ impl App {
                 self.drag = Drag::Scrollbar { vertical: false };
             } else if middle || self.space_down || resp.dragged_by(egui::PointerButton::Middle) {
                 self.drag = Drag::Pan;
+            } else if self.tool == Tool::Crop {
+                let c = norm(self.crop_rect.unwrap_or(self.full_rect()));
+                let hit = Self::crop_handles(c).into_iter().find(|(_, h)| (*h - p).length() <= tol * 2.0).map(|(w, _)| w);
+                self.drag = match hit {
+                    Some(which) => Drag::Crop { which },
+                    None if rect_of(c).contains(p) => Drag::CropMove { last: p },
+                    None => Drag::CropNew { start: p },
+                };
             } else if let Some((id, which)) = self.handle_at(p, tol * 1.6).or_else(|| self.callout_tip_at(p, tol * 1.6)) {
                 // Griff des ausgewählten Elements – oder die Pfeilspitze eines beliebigen Hinweises
                 self.selected = Some(id);
@@ -1280,10 +1527,56 @@ impl App {
                 let p = self.to_img(cur);
                 let delta = resp.drag_delta();
                 let (csize, crect) = (self.content_size(), self.canvas_rect);
+                let full = self.full_rect();
                 match &mut self.drag {
                     Drag::Pan => {
                         self.pan -= delta;
                         self.clamp_pan();
+                    }
+                    Drag::Crop { which } => {
+                        let which = *which;
+                        let q = pos2(p.x.clamp(0.0, full[2]), p.y.clamp(0.0, full[3]));
+                        let mut c = norm(self.crop_rect.unwrap_or(full));
+                        const MIN: f32 = 8.0;
+                        let (left, right, top, bottom) = match which {
+                            0 => (true, false, true, false),
+                            1 => (false, true, true, false),
+                            2 => (false, true, false, true),
+                            3 => (true, false, false, true),
+                            4 => (false, false, true, false),
+                            5 => (false, true, false, false),
+                            6 => (false, false, false, true),
+                            _ => (true, false, false, false),
+                        };
+                        if left {
+                            c[0] = q.x.min(c[2] - MIN);
+                        }
+                        if right {
+                            c[2] = q.x.max(c[0] + MIN);
+                        }
+                        if top {
+                            c[1] = q.y.min(c[3] - MIN);
+                        }
+                        if bottom {
+                            c[3] = q.y.max(c[1] + MIN);
+                        }
+                        self.crop_rect = Some(c);
+                    }
+                    Drag::CropMove { last } => {
+                        let (dx, dy) = (p.x - last.x, p.y - last.y);
+                        *last = p;
+                        let c = norm(self.crop_rect.unwrap_or(full));
+                        let (w, h) = (c[2] - c[0], c[3] - c[1]);
+                        let x0 = (c[0] + dx).clamp(0.0, full[2] - w);
+                        let y0 = (c[1] + dy).clamp(0.0, full[3] - h);
+                        self.crop_rect = Some([x0, y0, x0 + w, y0 + h]);
+                    }
+                    Drag::CropNew { start } => {
+                        let q = pos2(p.x.clamp(0.0, full[2]), p.y.clamp(0.0, full[3]));
+                        let r = norm([start.x, start.y, q.x, q.y]);
+                        if r[2] - r[0] >= 4.0 && r[3] - r[1] >= 4.0 {
+                            self.crop_rect = Some(r);
+                        }
                     }
                     Drag::Scrollbar { vertical } => {
                         let (c, r) = (csize, crect);
@@ -1305,8 +1598,13 @@ impl App {
                     }
                     Drag::Handle { id, which } => {
                         let (id, which) = (*id, *which);
+                        let src_size = match self.item(id).map(|i| &i.kind) {
+                            Some(Kind::Image { src, .. }) => images::get(src).map(|i| vec2(i.width() as f32, i.height() as f32)),
+                            _ => None,
+                        };
                         if let Some(it) = self.item_mut(id) {
                             match (&mut it.kind, which) {
+                                (Kind::Image { rect, crop, .. }, w) => Self::drag_image_handle(rect, crop, w, p, shift, src_size),
                                 (Kind::Arrow { a, .. }, 10) => *a = [p.x, p.y],
                                 (Kind::Arrow { b, .. }, 11) => *b = [p.x, p.y],
                                 (Kind::Callout { tip, .. }, 12) => *tip = [p.x, p.y],
@@ -1430,6 +1728,7 @@ impl App {
             if let Some(p) = hover_img {
                 let hit = self.item_at(p, tol);
                 match self.tool {
+                    Tool::Crop => {}
                     Tool::Text => {
                         self.finish_editing();
                         match hit.filter(|id| self.item(*id).is_some_and(|i| matches!(i.kind, Kind::Text { .. }))) {
@@ -1464,6 +1763,10 @@ impl App {
                 }
             }
         }
+        if resp.double_clicked() && self.tool == Tool::Crop {
+            self.apply_crop(&ctx);
+            return;
+        }
         if resp.double_clicked() {
             if let Some(p) = hover_img {
                 if let Some(id) = self.item_at(p, tol) {
@@ -1476,6 +1779,77 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Griffe des Zuschnitt-Rahmens: 0–3 Ecken, 4–7 Kantenmitten (oben, rechts, unten, links)
+    fn crop_handles(c: R) -> [(u8, Pos2); 8] {
+        let r = rect_of(c);
+        let m = r.center();
+        [
+            (0, r.left_top()),
+            (1, r.right_top()),
+            (2, r.right_bottom()),
+            (3, r.left_bottom()),
+            (4, pos2(m.x, r.min.y)),
+            (5, pos2(r.max.x, m.y)),
+            (6, pos2(m.x, r.max.y)),
+            (7, pos2(r.min.x, m.y)),
+        ]
+    }
+
+    /// Griff eines eingefügten Bilds ziehen. Ecken (0–3): Größe, Seitenverhältnis bleibt
+    /// (Umschalt: frei). Kantenmitten (20–23): Ausschnitt verkleinern oder wieder
+    /// erweitern – der sichtbare Teil bleibt dabei gleich groß dargestellt.
+    fn drag_image_handle(rect: &mut R, crop: &mut R, which: u8, p: Pos2, free: bool, src: Option<Vec2>) {
+        const MIN: f32 = 8.0;
+        let r = norm(*rect);
+        let c = norm(*crop);
+        if which <= 3 {
+            // gegenüberliegende Ecke bleibt; keine Spiegelung
+            let (ox, oy, sx, sy) = match which {
+                0 => (r[2], r[3], -1.0, -1.0),
+                1 => (r[0], r[3], 1.0, -1.0),
+                2 => (r[0], r[1], 1.0, 1.0),
+                _ => (r[2], r[1], -1.0, 1.0),
+            };
+            let mut w = ((p.x - ox) * sx).max(MIN);
+            let mut h = ((p.y - oy) * sy).max(MIN);
+            if !free {
+                let aspect = (r[2] - r[0]) / (r[3] - r[1]).max(0.01);
+                w = w.max(h * aspect);
+                h = w / aspect;
+            }
+            *rect = norm([ox, oy, ox + w * sx, oy + h * sy]);
+            return;
+        }
+        let Some(src) = src else { return };
+        let fx = (r[2] - r[0]) / (c[2] - c[0]).max(0.01); // Anzeige-Pixel je Quell-Pixel
+        let fy = (r[3] - r[1]) / (c[3] - c[1]).max(0.01);
+        let (mut r, mut c) = (r, c);
+        match which {
+            20 => {
+                let y = p.y.clamp(r[1] - c[1] * fy, r[3] - MIN);
+                c[1] += (y - r[1]) / fy;
+                r[1] = y;
+            }
+            21 => {
+                let x = p.x.clamp(r[0] + MIN, r[2] + (src.x - c[2]) * fx);
+                c[2] += (x - r[2]) / fx;
+                r[2] = x;
+            }
+            22 => {
+                let y = p.y.clamp(r[1] + MIN, r[3] + (src.y - c[3]) * fy);
+                c[3] += (y - r[3]) / fy;
+                r[3] = y;
+            }
+            _ => {
+                let x = p.x.clamp(r[0] - c[0] * fx, r[2] - MIN);
+                c[0] += (x - r[0]) / fx;
+                r[0] = x;
+            }
+        }
+        *rect = r;
+        *crop = [c[0].max(0.0), c[1].max(0.0), c[2].min(src.x), c[3].min(src.y)];
     }
 
     /// Pfeilspitze eines Hinweises (oberster zuerst) – auch ohne Auswahl ziehbar
@@ -1723,5 +2097,61 @@ impl App {
         self.s.lang = Some(lang);
         i18n::set(lang);
         self.tb_need.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_edge_crops_and_can_expand_again() {
+        // Quelle 200 × 100, angezeigt in halber Größe
+        let src = Some(vec2(200.0, 100.0));
+        let (mut rect, mut crop) = ([0.0, 0.0, 100.0, 50.0], [0.0, 0.0, 200.0, 100.0]);
+        // linke Kante 20 px nach rechts: 40 Quellpixel weggeschnitten, Maßstab bleibt
+        App::drag_image_handle(&mut rect, &mut crop, 23, pos2(20.0, 25.0), false, src);
+        assert_eq!(rect, [20.0, 0.0, 100.0, 50.0]);
+        assert_eq!(crop, [40.0, 0.0, 200.0, 100.0]);
+        // weiter nach links als die Quelle reicht: endet am Bildrand
+        App::drag_image_handle(&mut rect, &mut crop, 23, pos2(-30.0, 25.0), false, src);
+        assert_eq!(rect, [0.0, 0.0, 100.0, 50.0]);
+        assert_eq!(crop, [0.0, 0.0, 200.0, 100.0]);
+        // untere Kante hoch: Ausschnitt unten kleiner
+        App::drag_image_handle(&mut rect, &mut crop, 22, pos2(50.0, 30.0), false, src);
+        assert_eq!(rect[3], 30.0);
+        assert_eq!(crop[3], 60.0);
+    }
+
+    #[test]
+    fn image_corner_keeps_aspect_unless_shift() {
+        let src = Some(vec2(200.0, 100.0));
+        let (mut rect, mut crop) = ([10.0, 10.0, 110.0, 60.0], [0.0, 0.0, 200.0, 100.0]);
+        // rechte untere Ecke: Seitenverhältnis 2:1 bleibt
+        App::drag_image_handle(&mut rect, &mut crop, 2, pos2(210.0, 70.0), false, src);
+        assert_eq!(rect, [10.0, 10.0, 210.0, 110.0]);
+        // mit Umschalt frei
+        App::drag_image_handle(&mut rect, &mut crop, 2, pos2(60.0, 200.0), true, src);
+        assert_eq!(rect, [10.0, 10.0, 60.0, 200.0]);
+        // Ausschnitt ändert sich beim Größe-Ändern nicht
+        assert_eq!(crop, [0.0, 0.0, 200.0, 100.0]);
+    }
+
+    #[test]
+    fn pasted_image_is_flattened_with_crop() {
+        // Quelle: links rot, rechts blau; nur die blaue Hälfte wird gezeigt
+        let mut src = image::RgbaImage::from_pixel(40, 20, image::Rgba([255, 0, 0, 255]));
+        for y in 0..20 {
+            for x in 20..40 {
+                src.put_pixel(x, y, image::Rgba([0, 0, 255, 255]));
+            }
+        }
+        crate::images::insert_mem("test-key", src);
+        let base = image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 255, 255, 255]));
+        let it = Item::new(Kind::Image { rect: [10.0, 10.0, 50.0, 50.0], src: "test-key".into(), crop: [20.0, 0.0, 40.0, 20.0] }, [0, 0, 0, 0], 0.0);
+        let out = render::flatten(&base, &[it], 1.0);
+        assert_eq!(out.get_pixel(30, 30).0, [0, 0, 255, 255], "blauer Ausschnitt, auf 40 × 40 vergrößert");
+        assert_eq!(out.get_pixel(5, 5).0, [255, 255, 255, 255], "außerhalb unverändert");
+        assert_eq!(out.get_pixel(55, 30).0, [255, 255, 255, 255], "rechts daneben unverändert");
     }
 }

@@ -38,6 +38,9 @@ pub const IC_MARKER: &str = "\u{E7E6}";
 pub const IC_PEN: &str = "\u{E76D}";
 pub const IC_TEXT: &str = "\u{E8D2}";
 pub const IC_CALLOUT: &str = "\u{E90A}";
+pub const IC_CROP: &str = "\u{E7A8}";
+pub const IC_BAKE: &str = "\u{E72E}";
+pub const IC_CHECK: &str = "\u{E73E}";
 pub const IC_ARROW: &str = "\u{E72A}";
 pub const IC_RECT: &str = "\u{E739}";
 pub const IC_ELLIPSE: &str = "\u{EA3A}";
@@ -244,8 +247,9 @@ pub fn setup_style(ctx: &egui::Context) {
 }
 
 /// Werkzeuge: (Werkzeug, Symbol, Deutsch, Englisch, Taste)
-const TOOLS: [(Tool, &str, &str, &str, &str); 10] = [
+const TOOLS: [(Tool, &str, &str, &str, &str); 11] = [
     (Tool::Select, IC_SELECT, "Auswählen", "Select", "V"),
+    (Tool::Crop, IC_CROP, "Zuschneiden", "Crop", "C"),
     (Tool::Marker, IC_MARKER, "Markieren", "Highlight", "M"),
     (Tool::Pen, IC_PEN, "Stift", "Pen", "P"),
     (Tool::Text, IC_TEXT, "Text", "Text", "T"),
@@ -316,6 +320,9 @@ impl App {
 
     /// Werkzeug, dessen Optionen angezeigt werden (ausgewähltes Element hat Vorrang)
     fn options_tool(&self) -> Tool {
+        if self.tool == Tool::Crop {
+            return Tool::Crop;
+        }
         self.selected.and_then(|id| self.item(id)).map(Self::tool_of).unwrap_or(self.tool)
     }
 
@@ -331,9 +338,12 @@ impl App {
         if icon_btn(ui, IC_UNDO, t("Rückgängig (Strg+Z)", "Undo (Ctrl+Z)"), !self.undo.is_empty()).clicked() {
             self.undo_redo(&ctx, true);
         }
-        if let Some(id) = self.selected {
+        if let Some(id) = self.selected.filter(|_| self.tool != Tool::Crop) {
             if icon_btn(ui, IC_DELETE, t("Ausgewählte Anmerkung löschen (Entf)", "Delete selected annotation (Del)"), true).clicked() {
                 self.delete_item(&ctx, id);
+            }
+            if icon_btn(ui, IC_BAKE, t("Einbacken – fest ins Bild übernehmen, nicht mehr verschiebbar (Strg+B)", "Bake in – merge into the image so it can no longer be moved (Ctrl+B)"), true).clicked() {
+                self.bake(&ctx, Some(id));
             }
         }
     }
@@ -430,9 +440,25 @@ impl App {
                     ui.close();
                     self.dialog_open(&ctx);
                 }
-                if ui.button(il(IC_PASTE, t("Bild aus Zwischenablage einfügen", "Paste image from clipboard"))).clicked() {
+                if ui.add_enabled(self.doc.is_some(), Button::new(il(IC_PASTE, t("Bild aus Zwischenablage einfügen   (Strg+V)", "Paste image from clipboard   (Ctrl+V)")))).clicked() {
+                    ui.close();
+                    self.paste_into(&ctx);
+                }
+                if ui.button(il(IC_PASTE, t("Zwischenablage als neuen Screenshot   (Strg+Umschalt+V)", "Clipboard as new screenshot   (Ctrl+Shift+V)"))).clicked() {
                     ui.close();
                     self.paste_image(&ctx);
+                }
+                let has_items = self.doc.as_ref().is_some_and(|d| !d.items.is_empty());
+                if ui
+                    .add_enabled(has_items, Button::new(il(IC_BAKE, t("Alle Anmerkungen einbacken", "Bake in all annotations"))))
+                    .on_hover_text(t(
+                        "Alle Anmerkungen fest ins Bild übernehmen – sie lassen sich danach nicht mehr verschieben (Rückgängig geht weiterhin)",
+                        "Merge all annotations into the image – they can no longer be moved afterwards (Undo still works)",
+                    ))
+                    .clicked()
+                {
+                    ui.close();
+                    self.bake(&ctx, None);
                 }
                 ui.add_enabled_ui(self.doc.is_some(), |ui| {
                     if ui.button(il(IC_COPY, t("Kopieren", "Copy"))).clicked() {
@@ -505,11 +531,7 @@ impl App {
                     _ => t(de, en).to_string(),
                 };
                 if ui.add(b).on_hover_text(format!("{tip} ({key})")).clicked() {
-                    self.finish_editing();
-                    self.tool = tool;
-                    if tool != Tool::Select {
-                        self.selected = None;
-                    }
+                    self.select_tool(tool);
                 }
             }
         });
@@ -568,11 +590,22 @@ impl App {
     fn tool_options(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let sel_item = self.selected.and_then(|id| self.item(id)).cloned();
-        let tool = sel_item.as_ref().map(Self::tool_of).unwrap_or(self.tool);
+        let tool = self.options_tool();
         if tool == Tool::Select {
             return;
         }
         vsep(ui);
+        if tool == Tool::Crop {
+            let c = self.crop_rect.map(crate::items::norm).unwrap_or(self.full_rect());
+            ui.label(RichText::new(format!("{} × {} px", (c[2] - c[0]).round(), (c[3] - c[1]).round())).color(MUTED));
+            if ui.add(primary(IC_CHECK, t("Zuschneiden", "Crop"))).on_hover_text(t("Zuschnitt übernehmen (Enter)", "Apply crop (Enter)")).clicked() {
+                self.apply_crop(&ctx);
+            }
+            if ui.button(t("Zurücksetzen", "Reset")).on_hover_text(t("Rahmen wieder auf das ganze Bild (Esc)", "Frame back to the whole image (Esc)")).clicked() {
+                self.crop_rect = Some(self.full_rect());
+            }
+            return;
+        }
         let find = |list: &[(&str, &str, [u8; 4])], c: [u8; 4]| list.iter().position(|x| x.2 == c);
         match tool {
             Tool::Marker => {

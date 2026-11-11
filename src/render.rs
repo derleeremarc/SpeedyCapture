@@ -350,6 +350,24 @@ pub fn blur_patch(base: &RgbaImage, r: R, strength: f32) -> Option<(RgbaImage, [
 
 // ---------------------------------------------------------------------------
 
+/// Ausschnitt eines eingefügten Bilds, auf die Anzeigegröße (× `scale`) gebracht
+pub fn image_part(src: &str, rect: R, crop: R, scale: f32) -> Option<RgbaImage> {
+    let img = crate::images::get(src)?;
+    let (sw, sh) = img.dimensions();
+    let c = norm(crop);
+    let x0 = (c[0].round().max(0.0) as u32).min(sw.saturating_sub(1));
+    let y0 = (c[1].round().max(0.0) as u32).min(sh.saturating_sub(1));
+    let x1 = (c[2].round() as u32).clamp(x0 + 1, sw);
+    let y1 = (c[3].round() as u32).clamp(y0 + 1, sh);
+    let part = image::imageops::crop_imm(&*img, x0, y0, x1 - x0, y1 - y0).to_image();
+    let r = norm(rect);
+    let (w, h) = ((((r[2] - r[0]) * scale).round() as u32).max(1), (((r[3] - r[1]) * scale).round() as u32).max(1));
+    if (w, h) == part.dimensions() {
+        return Some(part);
+    }
+    Some(image::imageops::resize(&part, w, h, image::imageops::FilterType::CatmullRom))
+}
+
 /// Bild mit eingebrannten Anmerkungen. `base` ist bereits auf `scale` verkleinert
 /// (für Vorschaubilder), sonst `scale` = 1.
 pub fn flatten(base: &RgbaImage, items: &[Item], scale: f32) -> RgbaImage {
@@ -486,6 +504,14 @@ pub fn flatten(base: &RgbaImage, items: &[Item], scale: f32) -> RgbaImage {
                         Transform::identity(),
                         None,
                     );
+                }
+            }
+            Kind::Image { rect, src, crop } => {
+                if let Some(img) = image_part(src, *rect, *crop, scale) {
+                    if let Some(tp) = rgba_to_pixmap(&img) {
+                        let r = norm(*rect);
+                        pm.draw_pixmap((r[0] * scale).round() as i32, (r[1] * scale).round() as i32, tp.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+                    }
                 }
             }
             Kind::Blur { .. } => {}
