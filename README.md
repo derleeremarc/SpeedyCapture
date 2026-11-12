@@ -52,7 +52,9 @@ Mails einfügbar; ein Klick auf den Hinweis öffnet den Ordner. Ton wird nicht a
 - Farben, Strichstärke, Schriftgröße; Umschalt beim Zeichnen: gerade Linie / 15°-Pfeil / Quadrat / Kreis
 - **Zuschneiden** (C): Rahmen an 8 Griffen anpassen oder neu aufziehen, Enter/Doppelklick übernimmt, Esc setzt zurück
 - **Bild einfügen** (Strg+V) in den offenen Screenshot: Ecken ändern die Größe (Umschalt: frei), Kantenmitten
-  schneiden das Bild zu (wieder aufziehbar). Strg+Umschalt+V öffnet die Zwischenablage als neuen Screenshot
+  schneiden das Bild zu (wieder aufziehbar). Ragt ein eingefügtes Bild über den Rand hinaus, wird die Bildfläche
+  mit weißem Rand passend vergrößert (zum Kombinieren mehrerer Screenshots) und schrumpft wieder, wenn es
+  zurückwandert. Strg+Umschalt+V öffnet die Zwischenablage als neuen Screenshot
 - **Einbacken** (Schloss-Knopf, Strg+B; Menü: „Alle Anmerkungen einbacken“): fest ins Bild übernehmen, damit
   nichts mehr versehentlich verschoben wird – Rückgängig geht weiterhin
 - Anmerkungen bleiben bearbeitbar: anklicken, verschieben, an den Griffen ändern, Entf löscht

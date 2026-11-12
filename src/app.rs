@@ -83,6 +83,43 @@ struct ItemTex {
 struct Snap {
     items: Vec<Item>,
     base: Arc<RgbaImage>,
+    pad: [u32; 4],
+}
+
+/// Farbe der Fläche, um die das Bild für eingefügte Bilder erweitert wird
+const PAD_COLOR: image::Rgba<u8> = image::Rgba([255, 255, 255, 255]);
+
+/// Bild um eine Füllfläche erweitern bzw. verkleinern: `core` (x0, y0, x1, y1) ist der
+/// eigentliche Bildinhalt in `base`, `pad` (links, oben, rechts, unten) der neue Rand.
+fn repad(base: &RgbaImage, core: [u32; 4], pad: [u32; 4]) -> RgbaImage {
+    let (cw, ch) = (core[2] - core[0], core[3] - core[1]);
+    let mut out = RgbaImage::from_pixel(cw + pad[0] + pad[2], ch + pad[1] + pad[3], PAD_COLOR);
+    let src = image::imageops::crop_imm(base, core[0], core[1], cw, ch);
+    image::imageops::replace(&mut out, &*src, pad[0] as i64, pad[1] as i64);
+    out
+}
+
+/// Eigentlicher Bildinhalt (`core` in `size`, ohne den Rand `pad`) und der Rand, den die
+/// eingefügten Bilder brauchen, damit keines über die Bildfläche hinausragt.
+fn canvas_pad(size: (u32, u32), pad: [u32; 4], items: &[Item]) -> ([u32; 4], [u32; 4]) {
+    let (w, h) = size;
+    let core = [pad[0], pad[1], w.saturating_sub(pad[2]).max(pad[0] + 1), h.saturating_sub(pad[3]).max(pad[1] + 1)];
+    let mut need = [core[0] as f32, core[1] as f32, core[2] as f32, core[3] as f32];
+    for it in items {
+        if let Kind::Image { rect, .. } = &it.kind {
+            let r = norm(*rect);
+            need = [need[0].min(r[0]), need[1].min(r[1]), need[2].max(r[2]), need[3].max(r[3])];
+        }
+    }
+    // kleine Rundungsreste (Bruchteile eines Pixels) erzeugen keinen Rand
+    let grow = |v: f32| if v > 0.01 { v.ceil() as u32 } else { 0 };
+    let new_pad = [
+        grow(core[0] as f32 - need[0]),
+        grow(core[1] as f32 - need[1]),
+        grow(need[2] - core[2] as f32),
+        grow(need[3] - core[3] as f32),
+    ];
+    (core, new_pad)
 }
 
 pub struct Doc {
@@ -99,6 +136,9 @@ pub struct Doc {
     saved_path: Option<PathBuf>,
     /// Bild selbst geändert (zugeschnitten/eingebacken) – beim Sichern neu schreiben
     base_dirty: bool,
+    /// Füllrand (links, oben, rechts, unten), um den das Bild für eingefügte Bilder
+    /// außerhalb erweitert wurde – wird wieder kleiner, wenn sie zurückwandern
+    pad: [u32; 4],
 }
 
 #[derive(Clone)]
@@ -361,6 +401,7 @@ impl App {
             changed_at: 0.0,
             saved_path: None,
             base_dirty: false,
+            pad: [0; 4],
         });
         self.crop_rect = (self.tool == Tool::Crop).then(|| self.full_rect());
         self.undo.clear();
@@ -582,7 +623,7 @@ impl App {
 
     fn push_undo(&mut self) {
         let Some(d) = &self.doc else { return };
-        self.undo.push(Snap { items: d.items.clone(), base: d.base.clone() });
+        self.undo.push(Snap { items: d.items.clone(), base: d.base.clone(), pad: d.pad });
         if self.undo.len() > MAX_UNDO {
             self.undo.remove(0);
         }
@@ -603,7 +644,8 @@ impl App {
         let (from, to) = if undo { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
         if let Some(prev) = from.pop() {
             let image_changed = !Arc::ptr_eq(&prev.base, &d.base);
-            to.push(Snap { items: std::mem::replace(&mut d.items, prev.items), base: d.base.clone() });
+            to.push(Snap { items: std::mem::replace(&mut d.items, prev.items), base: d.base.clone(), pad: d.pad });
+            d.pad = prev.pad;
             if image_changed {
                 self.set_base(ctx, prev.base);
             }
@@ -628,6 +670,37 @@ impl App {
     fn full_rect(&self) -> R {
         let s = self.img_size();
         [0.0, 0.0, s.x, s.y]
+    }
+
+    /// Bildfläche an die eingefügten Bilder anpassen: ragt eines über den Rand hinaus, wird
+    /// das Bild mit weißem Rand erweitert (sonst würde es beim Kopieren/Speichern
+    /// abgeschnitten); liegt ein früher hinzugefügter Rand wieder frei, fällt er weg.
+    /// Gehört zum gerade laufenden Rückgängig-Schritt.
+    fn fit_canvas(&mut self, ctx: &egui::Context) {
+        let Some(d) = &self.doc else { return };
+        let (w, h) = d.base.dimensions();
+        let pad = d.pad;
+        let (core, new_pad) = canvas_pad((w, h), pad, &d.items);
+        if new_pad == pad {
+            return;
+        }
+        let img = repad(&d.base, core, new_pad);
+        // Inhalt verschiebt sich um den Unterschied des linken/oberen Rands
+        let dx = new_pad[0] as f32 - pad[0] as f32;
+        let dy = new_pad[1] as f32 - pad[1] as f32;
+        if let Some(d) = &mut self.doc {
+            for it in &mut d.items {
+                it.translate(dx, dy);
+            }
+            d.pad = new_pad;
+        }
+        // Ansicht: der Inhalt soll an derselben Stelle bleiben
+        let ppx = self.pts_per_px();
+        self.pan += vec2(dx, dy) * ppx;
+        self.set_base(ctx, Arc::new(img));
+        self.clamp_pan();
+        let (nw, nh) = self.doc.as_ref().map(|d| d.base.dimensions()).unwrap_or((w, h));
+        self.status = format!("{} {nw} × {nh} px", t("Bildfläche angepasst:", "Canvas resized:"));
     }
 
     /// Werkzeug wählen (Zuschneiden beginnt mit dem ganzen Bild)
@@ -656,6 +729,7 @@ impl App {
         self.push_undo();
         let cropped = image::imageops::crop_imm(&*base, x0, y0, x1 - x0, y1 - y0).to_image();
         if let Some(d) = &mut self.doc {
+            d.pad = [0; 4];
             for it in &mut d.items {
                 it.translate(-(x0 as f32), -(y0 as f32));
             }
@@ -678,6 +752,8 @@ impl App {
         let img = render::flatten(&base, &baked, 1.0);
         if let Some(d) = &mut self.doc {
             d.items.retain(|i| id.is_some_and(|x| x != i.id));
+            // der Rand ist jetzt fester Teil des Bilds
+            d.pad = [0; 4];
         }
         self.selected = None;
         self.set_base(ctx, Arc::new(img));
@@ -700,6 +776,7 @@ impl App {
         if self.editing == Some(id) {
             self.editing = None;
         }
+        self.fit_canvas(ctx);
         self.mark_changed(ctx);
     }
 
@@ -1092,6 +1169,7 @@ impl App {
                 Key::Escape => {
                     if !matches!(self.drag, Drag::None) {
                         self.drag = Drag::None;
+                        self.fit_canvas(ctx);
                     } else if self.tool == Tool::Crop {
                         self.crop_rect = Some(self.full_rect());
                     } else {
@@ -1112,6 +1190,7 @@ impl App {
                     if let Some(it) = self.item_mut(id) {
                         it.translate(dx, dy);
                     }
+                    self.fit_canvas(ctx);
                     self.mark_changed(ctx);
                 }
                 _ => {}
@@ -1706,6 +1785,7 @@ impl App {
                 }
                 Drag::Move { moved, .. } => {
                     if moved {
+                        self.fit_canvas(&ctx);
                         self.mark_changed(&ctx);
                     } else {
                         self.undo.pop();
@@ -1717,6 +1797,7 @@ impl App {
                             it.set_rect(norm(r));
                         }
                     }
+                    self.fit_canvas(&ctx);
                     self.mark_changed(&ctx);
                 }
                 _ => {}
@@ -2153,5 +2234,35 @@ mod tests {
         assert_eq!(out.get_pixel(30, 30).0, [0, 0, 255, 255], "blauer Ausschnitt, auf 40 × 40 vergrößert");
         assert_eq!(out.get_pixel(5, 5).0, [255, 255, 255, 255], "außerhalb unverändert");
         assert_eq!(out.get_pixel(55, 30).0, [255, 255, 255, 255], "rechts daneben unverändert");
+    }
+
+    #[test]
+    fn canvas_grows_for_images_outside_and_shrinks_back() {
+        let img = |r: R| Item::new(Kind::Image { rect: r, src: "x".into(), crop: [0.0, 0.0, 10.0, 10.0] }, [0, 0, 0, 0], 0.0);
+        // Bild ragt rechts 30 px und oben 10.5 px hinaus
+        let items = vec![img([80.0, -10.5, 130.0, 40.0])];
+        let (core, pad) = canvas_pad((100, 50), [0; 4], &items);
+        assert_eq!(core, [0, 0, 100, 50]);
+        assert_eq!(pad, [0, 11, 30, 0]);
+        // Rand anlegen: Inhalt rückt um den oberen Rand nach unten
+        let base = image::RgbaImage::from_pixel(100, 50, image::Rgba([255, 0, 0, 255]));
+        let grown = repad(&base, core, pad);
+        assert_eq!(grown.dimensions(), (130, 61));
+        assert_eq!(grown.get_pixel(0, 11).0, [255, 0, 0, 255]);
+        assert_eq!(grown.get_pixel(0, 10).0, PAD_COLOR.0);
+        assert_eq!(grown.get_pixel(110, 30).0, PAD_COLOR.0);
+        // nach dem Verschieben (+11 in y) bleibt es stabil
+        let mut moved = items.clone();
+        moved[0].translate(0.0, 11.0);
+        assert_eq!(canvas_pad((130, 61), pad, &moved).1, pad);
+        // Bild zurück ins Innere: Rand fällt weg, Original kommt unverändert zurück
+        let inside = vec![img([10.0, 20.0, 40.0, 50.0])];
+        let (core2, pad2) = canvas_pad((130, 61), pad, &inside);
+        assert_eq!(core2, [0, 11, 100, 61]);
+        assert_eq!(pad2, [0; 4]);
+        assert_eq!(repad(&grown, core2, pad2), base);
+        // andere Anmerkungen außerhalb vergrößern nicht
+        let arrow = Item::new(Kind::Arrow { a: [-50.0, 0.0], b: [10.0, 10.0] }, [0, 0, 0, 255], 4.0);
+        assert_eq!(canvas_pad((100, 50), [0; 4], &[arrow]).1, [0; 4]);
     }
 }
