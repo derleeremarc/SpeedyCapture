@@ -196,6 +196,11 @@ footer .grow { flex: 1; }
 .sibling p { margin: 0; color: var(--muted); }
 .btn-sib { background: var(--sib); color: #fff; }
 .btn-sib:hover { filter: brightness(.9); }
+.sibling h3 { margin: 0 0 4px; font-size: 1.3rem; }
+.siblings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; }
+.siblings .sibling { align-items: flex-start; }
+.siblings .sibling div { flex: 1 1 240px; }
+.siblings .btn-sib { margin-left: auto; }
 
 /* Tastenkürzel */
 kbd { font-family: inherit; font-size: .82rem; font-weight: 600; background: var(--chrome); border: 1px solid var(--line);
