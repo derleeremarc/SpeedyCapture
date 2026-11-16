@@ -2174,9 +2174,10 @@ impl App {
         }
     }
 
-    fn lang_switch(&mut self, lang: Lang) {
-        self.s.lang = Some(lang);
-        i18n::set(lang);
+    /// Sprache wählen (`None`: wie Windows – Deutsch, sonst Englisch)
+    fn lang_switch(&mut self, lang: Option<Lang>) {
+        self.s.lang = lang;
+        i18n::set(lang.unwrap_or_else(i18n::system));
         self.tb_need.clear();
     }
 }

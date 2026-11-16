@@ -487,13 +487,17 @@ impl App {
                     self.open_settings();
                 }
                 ui.menu_button(il(IC_LANG, t("Sprache", "Language")), |ui| {
-                    let cur = i18n::get();
-                    if ui.add(Button::selectable(cur == Lang::De, "Deutsch")).clicked() {
-                        self.lang_switch(Lang::De);
+                    let cur = self.s.lang;
+                    if ui.add(Button::selectable(cur.is_none(), t("Wie Windows", "Same as Windows"))).clicked() {
+                        self.lang_switch(None);
                         ui.close();
                     }
-                    if ui.add(Button::selectable(cur == Lang::En, "English")).clicked() {
-                        self.lang_switch(Lang::En);
+                    if ui.add(Button::selectable(cur == Some(Lang::De), "Deutsch")).clicked() {
+                        self.lang_switch(Some(Lang::De));
+                        ui.close();
+                    }
+                    if ui.add(Button::selectable(cur == Some(Lang::En), "English")).clicked() {
+                        self.lang_switch(Some(Lang::En));
                         ui.close();
                     }
                 });

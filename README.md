@@ -1,7 +1,8 @@
 # SpeedyCapture
 
 Schnelle Bildschirmaufnahmen mit Editor für Windows – geschrieben in Rust (egui + Win32/GDI), im Stil von
-SpeedyPDF mit türkiser Akzentfarbe. Deutsch und Englisch (folgt der Windows-Sprache, umschaltbar im Katzen-Menü).
+SpeedyPDF mit türkiser Akzentfarbe. Deutsch und Englisch (Katzen-Menü → Sprache: „Wie Windows“ = Standard –
+Deutsch bei deutschem Windows, sonst Englisch –, oder fest Deutsch / English).
 
 ## Bedienung
 
