@@ -197,7 +197,7 @@ footer .grow { flex: 1; }
 .btn-sib { background: var(--sib); color: #fff; }
 .btn-sib:hover { filter: brightness(.9); }
 .sibling h3 { margin: 0 0 4px; font-size: 1.3rem; }
-.siblings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; }
+.siblings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
 .siblings .sibling { align-items: flex-start; }
 .siblings .sibling div { flex: 1 1 240px; }
 .siblings .btn-sib { margin-left: auto; }

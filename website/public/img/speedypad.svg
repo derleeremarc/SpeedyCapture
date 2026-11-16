@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#f7e5a4"/>
+  <!-- Katzenkopf (Speedy) -->
+  <path d="M112 292 C 100 244 104 196 124 156 L 116 46 L 212 114 C 240 106 272 106 300 114 L 396 46 L 388 156
+           C 408 196 412 244 400 292 C 386 344 340 374 256 374 C 172 374 126 344 112 292 Z" fill="#111317"/>
+  <path d="M138 86 L 148 146 L 190 120 Z M374 86 L 364 146 L 322 120 Z" fill="#e8862a"/>
+  <!-- Augen: zugekniffen vor Genuss -->
+  <path d="M164 222 Q 198 196 232 222" fill="none" stroke="#f6c343" stroke-width="16" stroke-linecap="round"/>
+  <path d="M280 222 Q 314 196 348 222" fill="none" stroke="#f6c343" stroke-width="16" stroke-linecap="round"/>
+  <path d="M243 262 h26 l-13 14 z" fill="#e8862a"/>
+  <!-- offenes Maul -->
+  <path d="M186 304 Q 256 280 326 304 Q 316 356 256 360 Q 196 356 186 304 Z" fill="#7a2434"/>
+  <!-- Chamaeleon quer im Maul -->
+  <g>
+    <!-- Schwanz, eingerollt -->
+    <path d="M178 330 C 140 336 104 352 92 384 C 80 418 112 444 138 432 C 160 422 158 394 138 392 C 124 391 120 408 132 412"
+          fill="none" stroke="#2e7d32" stroke-width="30" stroke-linecap="round"/>
+    <path d="M178 330 C 140 336 104 352 92 384 C 80 418 112 444 138 432 C 160 422 158 394 138 392 C 124 391 120 408 132 412"
+          fill="none" stroke="#66bb6a" stroke-width="18" stroke-linecap="round"/>
+    <!-- Beine -->
+    <path d="M226 350 l -10 38 M306 350 l 12 38" stroke="#2e7d32" stroke-width="16" stroke-linecap="round"/>
+    <path d="M204 392 h 26 M308 392 h 26" stroke="#2e7d32" stroke-width="10" stroke-linecap="round"/>
+    <!-- Koerper -->
+    <path d="M168 330 C 176 296 236 284 300 290 C 340 294 368 306 384 322 C 372 352 330 364 280 364 C 220 364 172 358 168 330 Z"
+          fill="#66bb6a" stroke="#2e7d32" stroke-width="8" stroke-linejoin="round"/>
+    <!-- Bauchstreifen und Muster -->
+    <path d="M190 344 C 236 356 300 356 352 346" fill="none" stroke="#c5e1a5" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="232" cy="314" r="7" fill="#9ccc65"/>
+    <circle cx="266" cy="308" r="7" fill="#9ccc65"/>
+    <circle cx="300" cy="310" r="7" fill="#9ccc65"/>
+    <!-- Kopf mit Helm -->
+    <path d="M372 312 L 396 270 L 426 296 C 452 304 468 322 466 338 C 462 356 434 362 404 356 C 386 352 372 340 372 312 Z"
+          fill="#66bb6a" stroke="#2e7d32" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M440 344 q 12 4 22 -4" fill="none" stroke="#2e7d32" stroke-width="5" stroke-linecap="round"/>
+    <!-- Auge -->
+    <circle cx="414" cy="318" r="19" fill="#9ccc65" stroke="#2e7d32" stroke-width="6"/>
+    <circle cx="420" cy="316" r="7" fill="#111317"/>
+  </g>
+  <!-- Oberlippe und Zaehne ueber dem Chamaeleon -->
+  <path d="M182 306 Q 256 280 330 306" fill="none" stroke="#111317" stroke-width="14" stroke-linecap="round"/>
+  <path d="M206 300 l13 30 l13 -34 z M306 300 l-13 30 l-13 -34 z" fill="#ffffff" stroke="#111317" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Schnurrhaare -->
+  <path d="M96 262 l70 10 M92 296 l74 -6 M416 262 l-70 10 M420 296 l-74 -6" stroke="#ffffff" stroke-opacity=".75"
+        stroke-width="7" stroke-linecap="round"/>
+</svg>
