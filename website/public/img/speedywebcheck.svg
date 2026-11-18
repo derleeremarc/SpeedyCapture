@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <!-- Globus ist nur unterhalb der Oberlippe sichtbar: er steckt im Maul -->
+    <clipPath id="maul"><path d="M-200 900 V318 Q 256 286 712 318 V900 Z"/></clipPath>
+  </defs>
+  <!-- Hyperlink-Blau -->
+  <rect width="512" height="512" rx="112" fill="#1155cc"/>
+  <!-- Katzenkopf (Speedy) -->
+  <path d="M112 292 C 100 244 104 196 124 156 L 116 46 L 212 114 C 240 106 272 106 300 114 L 396 46 L 388 156
+           C 408 196 412 244 400 292 C 386 344 340 374 256 374 C 172 374 126 344 112 292 Z" fill="#111317"/>
+  <path d="M138 86 L 148 146 L 190 120 Z M374 86 L 364 146 L 322 120 Z" fill="#e8862a"/>
+  <!-- Augen: zugekniffen vor Genuss -->
+  <path d="M164 222 Q 198 196 232 222" fill="none" stroke="#f6c343" stroke-width="16" stroke-linecap="round"/>
+  <path d="M280 222 Q 314 196 348 222" fill="none" stroke="#f6c343" stroke-width="16" stroke-linecap="round"/>
+  <path d="M243 262 h26 l-13 14 z" fill="#e8862a"/>
+  <!-- offenes Maul -->
+  <path d="M186 304 Q 256 280 326 304 Q 316 356 256 360 Q 196 356 186 304 Z" fill="#7a2434"/>
+  <!-- Globus mit www, halb im Maul -->
+  <g clip-path="url(#maul)">
+    <g transform="rotate(-12 256 404)">
+      <circle cx="256" cy="404" r="96" fill="#e8f1ff" stroke="#0b3d91" stroke-width="9"/>
+      <ellipse cx="256" cy="404" rx="42" ry="96" fill="none" stroke="#6f9be6" stroke-width="7"/>
+      <path d="M256 308 V500 M160 404 H352 M172 356 H340 M172 452 H340" fill="none" stroke="#6f9be6" stroke-width="7"/>
+      <text x="256" y="428" text-anchor="middle" font-family="Arial" font-weight="bold" font-size="70"
+            fill="#1155cc" stroke="#ffffff" stroke-width="12" stroke-linejoin="round" paint-order="stroke">www</text>
+    </g>
+  </g>
+  <!-- Oberlippe und Zaehne ueber dem Globus -->
+  <path d="M182 306 Q 256 280 330 306" fill="none" stroke="#111317" stroke-width="14" stroke-linecap="round"/>
+  <path d="M206 300 l13 30 l13 -34 z M306 300 l-13 30 l-13 -34 z" fill="#ffffff" stroke="#111317" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Schnurrhaare -->
+  <path d="M96 262 l70 10 M92 296 l74 -6 M416 262 l-70 10 M420 296 l-74 -6" stroke="#ffffff" stroke-opacity=".75"
+        stroke-width="7" stroke-linecap="round"/>
+</svg>

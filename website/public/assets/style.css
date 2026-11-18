@@ -36,12 +36,12 @@ a { color: var(--accent); }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 1.15rem; }
 .brand img { width: 36px; height: 36px; }
 .top nav { display: flex; gap: 4px; margin-left: auto; }
-.top nav a { color: var(--ink); text-decoration: none; padding: 6px 10px; border-radius: var(--radius); font-size: .95rem; }
+.top nav a { color: var(--ink); text-decoration: none; white-space: nowrap; padding: 6px 10px; border-radius: var(--radius); font-size: .95rem; }
 .top nav a:hover { background: var(--segment); }
 .seg { display: inline-flex; background: var(--segment); border-radius: var(--radius); padding: 3px; }
 .seg a { color: var(--muted); text-decoration: none; font-size: .85rem; font-weight: 600; padding: 3px 10px; border-radius: 4px; }
 .seg a[aria-current] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
-@media (max-width: 1000px) { .top nav { display: none; } .seg { margin-left: auto; } }
+@media (max-width: 1240px) { .top nav { display: none; } .seg { margin-left: auto; } }
 
 /* Knöpfe */
 .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: var(--radius);
