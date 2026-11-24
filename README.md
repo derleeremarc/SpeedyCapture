@@ -58,7 +58,9 @@ Mails einfügbar; ein Klick auf den Hinweis öffnet den Ordner. Ton wird nicht a
   zurückwandert. Strg+Umschalt+V öffnet die Zwischenablage als neuen Screenshot
 - **Einbacken** (Schloss-Knopf, Strg+B; Menü: „Alle Anmerkungen einbacken“): fest ins Bild übernehmen, damit
   nichts mehr versehentlich verschoben wird – Rückgängig geht weiterhin
-- Anmerkungen bleiben bearbeitbar: anklicken, verschieben, an den Griffen ändern, Entf löscht
+- Anmerkungen bleiben bearbeitbar: anklicken, verschieben, an den Griffen ändern, Entf löscht – auch ohne
+  zum Auswählen-Werkzeug zu wechseln: mit einem Zeichenwerkzeug packt man Linien, Pfeile und Striche überall,
+  Boxen und Flächen am Rand (innen wird weiter neu gezeichnet)
 - Rückgängig/Wiederholen (Strg+Z / Strg+Y), Zoom (Strg+Mausrad, Strg+0 einpassen, Strg+1 = 100 %)
 - **Kopieren** (Strg+C) als Bild in die Zwischenablage, **Speichern** (Strg+S) als PNG/JPG/BMP/WebP
 - Unten die **letzten Screenshots** (Rechtsklick: Kopieren, Speichern unter, Im Ordner zeigen, Löschen)

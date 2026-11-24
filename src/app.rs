@@ -890,6 +890,56 @@ impl App {
         self.items().iter().rev().find(|it| Self::hit(it, p, tol)).map(|i| i.id)
     }
 
+    /// Liegt `p` auf dem Rand von `r` (Randbreite `m` nach innen und außen)?
+    fn on_edge(r: Rect, p: Pos2, m: f32, ellipse: bool) -> bool {
+        if !r.expand(m).contains(p) {
+            return false;
+        }
+        if ellipse && r.width() > 2.0 * m && r.height() > 2.0 * m {
+            let c = r.center();
+            let (rx, ry) = (r.width() / 2.0, r.height() / 2.0);
+            let v = p - c;
+            let d = vec2(v.x / rx, v.y / ry).length();
+            if d < 1e-4 {
+                return false;
+            }
+            // Abstand zur Ellipse entlang des Strahls von der Mitte
+            return (v.length() * (1.0 - 1.0 / d)).abs() <= m;
+        }
+        !r.shrink(m).contains(p)
+    }
+
+    /// Mit einem Zeichenwerkzeug greifbar? Linien und Striche überall, Flächen nur am Rand –
+    /// sonst ließe sich nichts mehr darauf zeichnen. Das ausgewählte Element und Elemente
+    /// des eigenen Typs (Text beim Textwerkzeug, Hinweis beim Hinweis-Werkzeug) auch innen.
+    fn grab_hit(&self, it: &Item, p: Pos2, tol: f32) -> bool {
+        let selected = self.selected == Some(it.id);
+        let m = it.width / 2.0 + tol * 1.5;
+        match &it.kind {
+            Kind::Pen { .. } | Kind::Arrow { .. } => Self::hit(it, p, tol),
+            Kind::Rect { rect, .. } => Self::on_edge(rect_of(*rect), p, m, false),
+            Kind::Ellipse { rect } => Self::on_edge(rect_of(*rect), p, m, true),
+            Kind::Text { .. } if selected || self.tool == Tool::Text => Self::hit(it, p, tol),
+            Kind::Callout { .. } if selected || self.tool == Tool::Callout => Self::hit(it, p, tol),
+            Kind::Callout { tip, size, .. } => {
+                let b = Self::text_rect(it).unwrap_or(Rect::NOTHING);
+                Self::on_edge(b, p, m, false) || dist_to_segment(p, b.center(), pp(*tip)) <= size * 0.2 + tol
+            }
+            _ if selected => Self::hit(it, p, tol),
+            _ => Self::on_edge(Self::bounds(it), p, m, false),
+        }
+    }
+
+    /// Element, das ein Zeichenwerkzeug bei `p` greift (ausgewähltes zuerst, dann oberstes)
+    fn grab_at(&self, p: Pos2, tol: f32) -> Option<u64> {
+        if let Some(it) = self.selected.and_then(|id| self.item(id)) {
+            if self.grab_hit(it, p, tol) {
+                return Some(it.id);
+            }
+        }
+        self.items().iter().rev().find(|it| self.grab_hit(it, p, tol)).map(|i| i.id)
+    }
+
     /// Griffe des Elements (Bildpixel)
     fn handles(it: &Item) -> Vec<(u8, Pos2)> {
         match &it.kind {
@@ -1524,6 +1574,9 @@ impl App {
                         egui::CursorIcon::Default
                     }
                 }
+                (_, Tool::Crop) => egui::CursorIcon::Crosshair,
+                // Zeichenwerkzeug über einem greifbaren Element: verschieben
+                _ if hover_img.is_some_and(|p| self.handle_at(p, tol * 1.6).is_none() && self.grab_at(p, tol).is_some()) => egui::CursorIcon::Move,
                 (_, Tool::Text) => egui::CursorIcon::Text,
                 _ => egui::CursorIcon::Crosshair,
             };
@@ -1569,19 +1622,16 @@ impl App {
                         self.drag = Drag::Pan;
                     }
                 }
+            } else if let Some(id) = self.grab_at(p, tol) {
+                // auch mit einem Zeichenwerkzeug: Element am Rand/an der Linie packen und verschieben
+                self.selected = Some(id);
+                self.push_undo();
+                self.drag = Drag::Move { id, last: p, moved: false };
             } else if self.tool == Tool::Callout {
-                let hit = self.item_at(p, tol).filter(|id| self.item(*id).is_some_and(|i| matches!(i.kind, Kind::Callout { .. })));
-                if let Some(id) = hit {
-                    // vorhandenen Hinweis samt Pfeil verschieben
-                    self.selected = Some(id);
-                    self.push_undo();
-                    self.drag = Drag::Move { id, last: p, moved: false };
-                } else {
-                    // Druckpunkt = Pfeilspitze, die Box folgt der Maus
-                    let size = self.s.text_size;
-                    let kind = Kind::Callout { pos: Self::callout_pos_at(p, size), tip: [p.x, p.y], text: String::new(), size };
-                    self.drag = Drag::Draw(Item::new(kind, self.color_for(Tool::Callout), 0.0));
-                }
+                // Druckpunkt = Pfeilspitze, die Box folgt der Maus
+                let size = self.s.text_size;
+                let kind = Kind::Callout { pos: Self::callout_pos_at(p, size), tip: [p.x, p.y], text: String::new(), size };
+                self.drag = Drag::Draw(Item::new(kind, self.color_for(Tool::Callout), 0.0));
             } else if self.tool != Tool::Text {
                 let color = self.color_for(self.tool);
                 let width = self.width_for(self.tool);
@@ -1819,7 +1869,10 @@ impl App {
                                 self.editing = Some(id);
                                 self.edit_focus = true;
                             }
-                            None => self.add_text(&ctx, p),
+                            None => match self.grab_at(p, tol) {
+                                Some(id) => self.selected = Some(id),
+                                None => self.add_text(&ctx, p),
+                            },
                         }
                     }
                     Tool::Callout => {
@@ -1831,14 +1884,24 @@ impl App {
                                 self.editing = Some(id);
                                 self.edit_focus = true;
                             }
-                            None => self.add_callout(&ctx, p),
+                            None => match self.grab_at(p, tol) {
+                                Some(id) => self.selected = Some(id),
+                                None => self.add_callout(&ctx, p),
+                            },
+                        }
+                    }
+                    Tool::Select => {
+                        if self.editing.is_some() {
+                            self.finish_editing();
+                        } else {
+                            self.selected = hit;
                         }
                     }
                     _ => {
                         if self.editing.is_some() {
                             self.finish_editing();
                         } else {
-                            self.selected = hit;
+                            self.selected = self.grab_at(p, tol);
                         }
                     }
                 }
@@ -2235,6 +2298,25 @@ mod tests {
         assert_eq!(out.get_pixel(30, 30).0, [0, 0, 255, 255], "blauer Ausschnitt, auf 40 × 40 vergrößert");
         assert_eq!(out.get_pixel(5, 5).0, [255, 255, 255, 255], "außerhalb unverändert");
         assert_eq!(out.get_pixel(55, 30).0, [255, 255, 255, 255], "rechts daneben unverändert");
+    }
+
+    #[test]
+    fn edges_are_grabbable_inside_is_not() {
+        let r = Rect::from_min_max(pos2(100.0, 100.0), pos2(300.0, 200.0));
+        // Rechteck: Rand innen und außen greifbar, Mitte und weit außen nicht
+        assert!(App::on_edge(r, pos2(100.0, 150.0), 6.0, false));
+        assert!(App::on_edge(r, pos2(95.0, 150.0), 6.0, false));
+        assert!(App::on_edge(r, pos2(200.0, 204.0), 6.0, false));
+        assert!(!App::on_edge(r, pos2(200.0, 150.0), 6.0, false));
+        assert!(!App::on_edge(r, pos2(80.0, 150.0), 6.0, false));
+        // Ellipse: Scheitel greifbar, Ecke des umschließenden Rechtecks und Mitte nicht
+        assert!(App::on_edge(r, pos2(300.0, 150.0), 6.0, true));
+        assert!(App::on_edge(r, pos2(200.0, 103.0), 6.0, true));
+        assert!(!App::on_edge(r, pos2(102.0, 102.0), 6.0, true));
+        assert!(!App::on_edge(r, pos2(200.0, 150.0), 6.0, true));
+        // winzige Elemente: ganz greifbar
+        let tiny = Rect::from_min_max(pos2(0.0, 0.0), pos2(8.0, 8.0));
+        assert!(App::on_edge(tiny, pos2(4.0, 4.0), 6.0, true));
     }
 
     #[test]
