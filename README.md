@@ -74,6 +74,40 @@ automatisch speichern (Ordner, PNG/JPG), mit Windows starten, Einrasten an Fenst
 Beim ersten Start übernimmt SpeedyCapture die Druck-Taste (Windows-Einstellung „Druck-Taste zum Öffnen des
 Bildschirmausschnitts verwenden“ wird ausgeschaltet; der Deinstaller stellt den Windows-Standard wieder her).
 
+## macOS und Linux
+
+Gleiche Bedienung und gleicher Editor; Scrolling-Screenshot und Video folgen später.
+
+| | macOS (ab 14) | Linux |
+|---|---|---|
+| Kürzel | **⇧⌘2** und **F13** (= Druck-Taste einer PC-Tastatur) | **Druck** |
+| Hintergrund | Symbol in der Menüleiste | Tray-Symbol (GNOME: mit Erweiterung „AppIndicator“) |
+| Bildschirm | ScreenCaptureKit – braucht einmalig die Berechtigung „Bildschirm- & Systemaudioaufnahme“ | X11 direkt, Wayland über das Desktop-Portal |
+| Autostart | LaunchAgent `~/Library/LaunchAgents/ch.sabineundmarc.speedycapture.plist` | `~/.config/autostart/ch.sabineundmarc.speedycapture.desktop` |
+
+GNOME: Das Kürzel wird als eigene Tastenkombination in den GNOME-Einstellungen eingetragen (sie startet
+`speedycapture --capture`), GNOMEs Bildschirmfoto-Kürzel auf derselben Taste wird freigegeben. Die
+ursprüngliche Belegung liegt in `~/.config/speedycapture/gnome-tasten.json`; in den Einstellungen
+(„Druck-Taste öffnet das GNOME-Bildschirmfoto“) lässt sie sich zurückholen. Andere Desktops: SpeedyCapture
+meldet das Kürzel unter X11 direkt an und weist darauf hin, falls ein anderes Programm die Taste belegt.
+
+Aufbau: ein Hintergrundprozess (Menüleiste/Tray, Kürzel, Linux-Zwischenablage), das Auswahl-Overlay
+(`--capture`) und der Editor (`--editor`) sind eigene Prozesse und reden über Unix-Sockets im
+Laufzeitordner miteinander (`src/desk/`). Das Schliessen des Editors beendet nur den Editor.
+
+Bauen:
+
+```bash
+./build-mac.sh --dev       # macOS, unsigniert zum Ausprobieren (signiert + notarisiert: ohne --dev)
+./build-linux.sh          # Linux: dist/SpeedyCapture-<version>-x86_64.AppImage und dist/speedycapture_<version>_amd64.deb
+```
+
+Normalerweise bauen die GitHub-Actions-Workflows „macOS-DMG“ und „Linux-Pakete“ (Actions → Run workflow);
+Signier-Secrets wie bei SpeedyPDF (`MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`).
+
+Daten: macOS `~/Library/Application Support/SpeedyCapture` (Einstellungen und Verlauf),
+Linux `~/.config/speedycapture` und `~/.local/share/speedycapture/Verlauf`.
+
 ## Daten
 
 - Einstellungen: `%APPDATA%\SpeedyCapture\settings.json`

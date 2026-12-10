@@ -997,8 +997,8 @@ impl App {
                 }
             });
             ui.add_space(14.0);
-            ui.label(
-                RichText::new(format!(
+            let keys = if EXTRA_MODES {
+                format!(
                     "{} {}  ·  {} {}  ·  {} {}",
                     self.s.hotkey_capture.label(),
                     t("für einen Screenshot", "for a screenshot"),
@@ -1006,10 +1006,11 @@ impl App {
                     t("für einen Scrolling-Screenshot", "for a scrolling screenshot"),
                     self.s.hotkey_video.label(),
                     t("für ein Video", "for a video"),
-                ))
-                .color(MUTED)
-                .size(12.5),
-            );
+                )
+            } else {
+                format!("{} {}", self.s.hotkey_capture.label(), t("für einen Screenshot", "for a screenshot"))
+            };
+            ui.label(RichText::new(keys).color(MUTED).size(12.5));
             ui.label(RichText::new(t("SpeedyCapture läuft im Hintergrund weiter, wenn du dieses Fenster schließt.", "SpeedyCapture keeps running in the background when you close this window.")).color(MUTED).size(12.5));
         });
     }
