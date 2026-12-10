@@ -54,6 +54,7 @@
       <p class="lead">Press Print, drag a region, done. Then add arrows, boxes and text, blur anything confidential and copy it straight to the clipboard. Or record a short video instead. Named after a cat who has <a href="#speedy">never caught anything in his life</a>.</p>
       <div class="actions">
         <a class="btn btn-accent" href="#download"><span class="mi" aria-hidden="true">desktop_windows</span>For Windows</a>
+        <a class="btn btn-ghost" href="#mac-linux"><span class="mi" aria-hidden="true">laptop_mac</span>Mac &amp; Linux (beta)</a>
         <a class="btn btn-ghost" href="#features"><span class="mi" aria-hidden="true">list</span>Features</a>
       </div>
       <ul class="pills">
@@ -165,6 +166,40 @@
   </div>
 </section>
 
+<section id="mac-linux" class="platform" aria-labelledby="ml-title">
+  <div class="wrap">
+    <div class="ph"><span class="mi" aria-hidden="true">laptop_mac</span><h2 id="ml-title">Mac and Linux</h2><span class="badge test">Beta</span></div>
+    <p class="sub">New and still being tested: the same capture and editor for macOS and Linux. Scrolling screenshots and video will follow later. Feedback is welcome!</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px;align-items:start">
+      <div class="panel" style="margin:0">
+        <h3><span class="mi" aria-hidden="true">laptop_mac</span> macOS</h3>
+        <a class="btn btn-accent" href="/download/SpeedyCapture-1.3.3.dmg" download><span class="mi" aria-hidden="true">download</span>SpeedyCapture-1.3.3.dmg</a>
+        <ul class="facts">
+          <li><span>Version</span><span>1.3.3 (Beta)</span></li>
+          <li><span>System</span><span>macOS 14 or later, Apple Silicon and Intel</span></li>
+          <li><span>Shortcut</span><span>⇧⌘2 or F13 (Print Screen on a PC keyboard)</span></li>
+          <li><span>Size</span><span>11.7 MB</span></li>
+        </ul>
+        <details class="hash"><summary>Checksum (SHA-256)</summary><p>Lets you check that the download is unchanged (Terminal: <code>shasum -a 256</code>).</p><code style="display:block;margin-top:6px">SpeedyCapture-1.3.3.dmg:<br>0378593b4b61665cf3c619a4403225a67627536cf1b07ecf1b0bcb381cfe0226</code></details>
+        <ol class="steps" style="margin-top:14px"><li>Download and open the DMG, drag SpeedyCapture into “Applications” and start it. Its icon appears in the menu bar.</li><li>On the first screenshot macOS asks for the “Screen &amp; System Audio Recording” permission: turn on SpeedyCapture in System Settings, then restart SpeedyCapture.</li></ol>
+      </div>
+      <div class="panel" style="margin:0">
+        <h3><span class="mi" aria-hidden="true">terminal</span> Linux</h3>
+        <a class="btn btn-accent" href="/download/speedycapture_1.3.3_amd64.deb" download><span class="mi" aria-hidden="true">download</span>speedycapture_1.3.3_amd64.deb</a>
+        <a class="btn btn-ghost" style="margin-top:8px" href="/download/SpeedyCapture-1.3.3-x86_64.AppImage" download><span class="mi" aria-hidden="true">download</span>SpeedyCapture-1.3.3-x86_64.AppImage</a>
+        <ul class="facts">
+          <li><span>Version</span><span>1.3.3 (Beta)</span></li>
+          <li><span>System</span><span>64-bit (x86_64), e.g. Ubuntu 22.04 or later</span></li>
+          <li><span>Shortcut</span><span>Print Screen</span></li>
+          <li><span>Size</span><span>.deb 6.6 MB, AppImage 9.0 MB</span></li>
+        </ul>
+        <details class="hash"><summary>Checksum (SHA-256)</summary><p>Lets you check that the download is unchanged (Terminal: <code>sha256sum</code>).</p><code style="display:block;margin-top:6px">speedycapture_1.3.3_amd64.deb:<br>04adb3322047b3b67a83501e18c6fc4445090e837e1aee6b93d702071d681ba5</code><code style="display:block;margin-top:6px">SpeedyCapture-1.3.3-x86_64.AppImage:<br>dbb4dca75291e1661eea8220c68dbd619b2f7833fca2eac7640672372c843062</code></details>
+        <ol class="steps" style="margin-top:14px"><li>Ubuntu, Debian, Mint: download the .deb and install it with <code>sudo apt install ./speedycapture_1.3.3_amd64.deb</code> – or make the AppImage executable and start it.</li><li>On GNOME, SpeedyCapture takes over the Print Screen key; the settings let you give it back to the GNOME screenshot tool.</li></ol>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="sibling-band" aria-label="More Speedy apps">
   <div class="wrap siblings">
     <div class="sibling" style="--sib:#c62828">
@@ -172,7 +207,7 @@
       <div>
         <p class="kicker">Also named after Speedy</p>
         <h3>SpeedyPDF</h3>
-        <p>The fast, lean PDF editor: highlight, annotate, sort pages and merge PDFs. For Windows and Android.</p>
+        <p>The fast, lean PDF editor: highlight, annotate, sort pages and merge PDFs. For Windows, Mac, Linux and Android.</p>
       </div>
       <a class="btn btn-sib" href="https://speedypdf.sabineundmarc.ch/en/">Go to SpeedyPDF<span class="mi" aria-hidden="true">arrow_forward</span></a>
     </div>
@@ -190,7 +225,7 @@
       <div>
         <p class="kicker">Also named after Speedy</p>
         <h3>SpeedyPad</h3>
-        <p>The lean text editor with tabs that stay – even unsaved ones. Colourful for XML, CSV, batch, JSON and more. For Windows.</p>
+        <p>The lean text editor with tabs that stay – even unsaved ones. Colourful for XML, CSV, batch, JSON and more. For Windows, Mac and Linux.</p>
       </div>
       <a class="btn btn-sib" href="https://speedypad.sabineundmarc.ch/en/">Go to SpeedyPad<span class="mi" aria-hidden="true">arrow_forward</span></a>
     </div>
