@@ -11,8 +11,11 @@ pub const THUMB_H: u32 = 180;
 pub const THUMB_W: u32 = 320;
 
 pub fn dir() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("SpeedyCapture").join("Verlauf")
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("SpeedyCapture");
+    #[cfg(not(windows))]
+    let base = crate::winsys::data_dir();
+    base.join("Verlauf")
 }
 
 pub fn png_path(id: &str) -> PathBuf {

@@ -26,41 +26,57 @@ pub const RED: Color32 = Color32::from_rgb(198, 40, 40);
 // ---------------------------------------------------------------------------
 // Symbole (Segoe Fluent Icons / MDL2)
 
-pub const IC_CAMERA: &str = "\u{E722}";
-pub const IC_MORE: &str = "\u{E712}";
-pub const IC_SCROLL: &str = "\u{E8CB}";
-pub const IC_VIDEO: &str = "\u{E714}";
-pub const IC_OPEN: &str = "\u{E8E5}";
-pub const IC_COPY: &str = "\u{E8C8}";
-pub const IC_SAVE: &str = "\u{E74E}";
-pub const IC_SELECT: &str = "\u{E8B0}";
-pub const IC_MARKER: &str = "\u{E7E6}";
-pub const IC_PEN: &str = "\u{E76D}";
-pub const IC_TEXT: &str = "\u{E8D2}";
-pub const IC_CALLOUT: &str = "\u{E90A}";
-pub const IC_CROP: &str = "\u{E7A8}";
-pub const IC_BAKE: &str = "\u{E72E}";
-pub const IC_CHECK: &str = "\u{E73E}";
-pub const IC_ARROW: &str = "\u{E72A}";
-pub const IC_RECT: &str = "\u{E739}";
-pub const IC_ELLIPSE: &str = "\u{EA3A}";
-pub const IC_COVER: &str = "\u{E73B}";
-pub const IC_BLUR: &str = "\u{EB42}";
-pub const IC_UNDO: &str = "\u{E7A7}";
-pub const IC_REDO: &str = "\u{E7A6}";
-pub const IC_DELETE: &str = "\u{E74D}";
-pub const IC_SETTINGS: &str = "\u{E713}";
-pub const IC_FOLDER: &str = "\u{E838}";
-pub const IC_INFO: &str = "\u{E946}";
-pub const IC_LANG: &str = "\u{F2B7}";
-pub const IC_FIT: &str = "\u{E9A6}";
-pub const IC_ZOOM_IN: &str = "\u{E8A3}";
-pub const IC_ZOOM_OUT: &str = "\u{E71F}";
-pub const IC_HIDE: &str = "\u{E70D}";
-pub const IC_SHOW: &str = "\u{E70E}";
-pub const IC_POWER: &str = "\u{E7E8}";
-pub const IC_KEYBOARD: &str = "\u{E765}";
-pub const IC_PASTE: &str = "\u{E77F}";
+/// Symbole: Segoe Fluent Icons / MDL2 (Windows), Material Icons (macOS, Linux; mitgeliefert)
+macro_rules! icon {
+    ($name:ident, $win:literal, $other:literal) => {
+        #[cfg(windows)]
+        #[allow(dead_code)]
+        pub const $name: &str = $win;
+        #[cfg(not(windows))]
+        #[allow(dead_code)]
+        pub const $name: &str = $other;
+    };
+}
+/// Scrolling-Screenshot und Video (unter macOS/Linux noch nicht verfügbar)
+pub const EXTRA_MODES: bool = cfg!(windows);
+
+icon!(IC_CAMERA, "\u{E722}", "\u{E412}");
+icon!(IC_MORE, "\u{E712}", "\u{E5D3}");
+icon!(IC_SCROLL, "\u{E8CB}", "\u{E8D5}");
+icon!(IC_VIDEO, "\u{E714}", "\u{E04B}");
+icon!(IC_OPEN, "\u{E8E5}", "\u{E2C8}");
+icon!(IC_COPY, "\u{E8C8}", "\u{E14D}");
+icon!(IC_SAVE, "\u{E74E}", "\u{E161}");
+icon!(IC_SELECT, "\u{E8B0}", "\u{E913}");
+icon!(IC_MARKER, "\u{E7E6}", "\u{E25F}");
+icon!(IC_PEN, "\u{E76D}", "\u{E3C9}");
+icon!(IC_TEXT, "\u{E8D2}", "\u{E262}");
+icon!(IC_CALLOUT, "\u{E90A}", "\u{E0CB}");
+icon!(IC_CROP, "\u{E7A8}", "\u{E3BE}");
+icon!(IC_BAKE, "\u{E72E}", "\u{E897}");
+icon!(IC_CHECK, "\u{E73E}", "\u{E5CA}");
+icon!(IC_ARROW, "\u{E72A}", "\u{E0B2}");
+icon!(IC_RECT, "\u{E739}", "\u{E3C1}");
+icon!(IC_ELLIPSE, "\u{EA3A}", "\u{E836}");
+icon!(IC_COVER, "\u{E73B}", "\u{E047}");
+icon!(IC_BLUR, "\u{EB42}", "\u{E3A5}");
+icon!(IC_UNDO, "\u{E7A7}", "\u{E166}");
+icon!(IC_REDO, "\u{E7A6}", "\u{E15A}");
+icon!(IC_DELETE, "\u{E74D}", "\u{E872}");
+icon!(IC_SETTINGS, "\u{E713}", "\u{E8B8}");
+icon!(IC_FOLDER, "\u{E838}", "\u{E2C7}");
+icon!(IC_INFO, "\u{E946}", "\u{E88E}");
+icon!(IC_LANG, "\u{F2B7}", "\u{E8E2}");
+icon!(IC_FIT, "\u{E9A6}", "\u{EA10}");
+icon!(IC_ZOOM_IN, "\u{E8A3}", "\u{E8FF}");
+icon!(IC_ZOOM_OUT, "\u{E71F}", "\u{E900}");
+icon!(IC_HIDE, "\u{E70D}", "\u{E313}");
+icon!(IC_SHOW, "\u{E70E}", "\u{E316}");
+icon!(IC_POWER, "\u{E7E8}", "\u{E8AC}");
+icon!(IC_KEYBOARD, "\u{E765}", "\u{E312}");
+icon!(IC_PASTE, "\u{E77F}", "\u{E14F}");
+icon!(IC_CLOSE, "\u{E711}", "\u{E5CD}");
+icon!(IC_EDIT, "\u{E70F}", "\u{E3C9}");
 
 fn icon_family() -> FontFamily {
     FontFamily::Name("icons".into())
@@ -156,22 +172,21 @@ fn primary(icon: &str, text: &str) -> Button<'static> {
 
 pub fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-    let fdir = PathBuf::from(windir).join("Fonts");
-    if let Ok(b) = std::fs::read(fdir.join("SegUIVar.ttf")).or_else(|_| std::fs::read(fdir.join("segoeui.ttf"))) {
-        fonts.font_data.insert("ui".into(), Arc::new(egui::FontData::from_owned(b)));
+    let (ui_font, strong_font, icon_font, symbol_font) = system_fonts();
+    if let Some(b) = ui_font {
+        fonts.font_data.insert("ui".into(), Arc::new(b));
         fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "ui".into());
     }
     let prop: Vec<String> = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let mut strong = prop.clone();
-    if let Ok(b) = std::fs::read(fdir.join("segoeuib.ttf")) {
-        fonts.font_data.insert("strong".into(), Arc::new(egui::FontData::from_owned(b)));
+    if let Some(b) = strong_font {
+        fonts.font_data.insert("strong".into(), Arc::new(b));
         strong.insert(0, "strong".into());
     }
     fonts.families.insert(FontFamily::Name("strong".into()), strong);
     let mut icons = prop.clone();
-    if let Ok(b) = std::fs::read(fdir.join("SegoeIcons.ttf")).or_else(|_| std::fs::read(fdir.join("segmdl2.ttf"))) {
-        fonts.font_data.insert("icons".into(), Arc::new(egui::FontData::from_owned(b)));
+    if let Some(b) = icon_font {
+        fonts.font_data.insert("icons".into(), Arc::new(b));
         icons.insert(0, "icons".into());
     }
     fonts.families.insert(FontFamily::Name("icons".into()), icons);
@@ -182,11 +197,65 @@ pub fn setup_fonts(ctx: &egui::Context) {
         annot.insert(0, "annot".into());
     }
     fonts.families.insert(FontFamily::Name("annot".into()), annot);
-    if let Ok(b) = std::fs::read(fdir.join("seguisym.ttf")) {
-        fonts.font_data.insert("symbols".into(), Arc::new(egui::FontData::from_owned(b)));
+    if let Some(b) = symbol_font {
+        fonts.font_data.insert("symbols".into(), Arc::new(b));
         fonts.families.entry(FontFamily::Proportional).or_default().push("symbols".into());
     }
     ctx.set_fonts(fonts);
+}
+
+type Fonts = (Option<egui::FontData>, Option<egui::FontData>, Option<egui::FontData>, Option<egui::FontData>);
+
+/// Oberfläche, fett, Symbole, Sonderzeichen
+#[cfg(windows)]
+fn system_fonts() -> Fonts {
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    let fdir = PathBuf::from(windir).join("Fonts");
+    let read = |names: &[&str]| names.iter().find_map(|n| std::fs::read(fdir.join(n)).ok()).map(egui::FontData::from_owned);
+    (read(&["SegUIVar.ttf", "segoeui.ttf"]), read(&["segoeuib.ttf"]), read(&["SegoeIcons.ttf", "segmdl2.ttf"]), read(&["seguisym.ttf"]))
+}
+
+/// macOS: San Francisco; Symbole: mitgelieferte Material Icons; ⌘ ⇧ ⌥ aus Apple Symbols
+#[cfg(target_os = "macos")]
+fn system_fonts() -> Fonts {
+    let ui = std::fs::read("/System/Library/Fonts/SFNS.ttf").or_else(|_| std::fs::read("/System/Library/Fonts/Helvetica.ttc")).ok();
+    (
+        ui.map(egui::FontData::from_owned),
+        Some(egui::FontData::from_static(include_bytes!("../../assets/fonts/LiberationSans-Bold.ttf"))),
+        Some(egui::FontData::from_static(include_bytes!("../../assets/fonts/MaterialIcons-Regular.ttf"))),
+        std::fs::read("/System/Library/Fonts/Apple Symbols.ttf").ok().map(egui::FontData::from_owned),
+    )
+}
+
+/// Linux: Standardschrift des Systems (fontconfig), sonst Noto/DejaVu, sonst Liberation Sans
+#[cfg(target_os = "linux")]
+fn system_fonts() -> Fonts {
+    let ui = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}", "sans-serif:style=Regular"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .into_iter()
+        .chain(
+            [
+                "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+                "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+                "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+            ]
+            .map(String::from),
+        )
+        .filter(|p| p.ends_with(".ttf") || p.ends_with(".otf"))
+        .find_map(|p| std::fs::read(p).ok())
+        .unwrap_or_else(|| include_bytes!("../../assets/fonts/LiberationSans-Regular.ttf").to_vec());
+    let symbols = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf"].iter().find_map(|p| std::fs::read(p).ok());
+    (
+        Some(egui::FontData::from_owned(ui)),
+        Some(egui::FontData::from_static(include_bytes!("../../assets/fonts/LiberationSans-Bold.ttf"))),
+        Some(egui::FontData::from_static(include_bytes!("../../assets/fonts/MaterialIcons-Regular.ttf"))),
+        symbols.map(egui::FontData::from_owned),
+    )
 }
 
 pub fn setup_style(ctx: &egui::Context) {
@@ -265,7 +334,10 @@ const SLIDER_W: f32 = 120.0;
 
 /// Bildschirmskalierung des Systems (Standardgrößen sind Bildpixel)
 fn sys_scale() -> f32 {
-    (unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() } as f32 / 96.0).max(1.0)
+    #[cfg(windows)]
+    return (unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() } as f32 / 96.0).max(1.0);
+    #[cfg(not(windows))]
+    return crate::winsys::system_scale();
 }
 
 /// Standardgrößen (Mitte der Regler): Strich, Text, Textmarker – wie die Vorgaben
@@ -362,7 +434,7 @@ impl App {
             self.start_capture(&ctx, tray::Cmd::Capture);
         }
         let has_doc = self.doc.is_some();
-        if stage <= 2 {
+        if stage <= 2 && EXTRA_MODES {
             if ui
                 .add(Button::new(il(IC_SCROLL, lbl("Scrolling", "Scrolling"))).min_size(vec2(32.0, 30.0)))
                 .on_hover_text(format!("{} ({})", t("Scrolling-Screenshot", "Scrolling screenshot"), self.s.hotkey_scroll.label()))
@@ -427,11 +499,11 @@ impl App {
                     ui.close();
                     self.start_capture(&ctx, tray::Cmd::Capture);
                 }
-                if ui.button(il(IC_SCROLL, &format!("{}   ({})", t("Scrolling-Screenshot", "Scrolling screenshot"), self.s.hotkey_scroll.label()))).clicked() {
+                if EXTRA_MODES && ui.button(il(IC_SCROLL, &format!("{}   ({})", t("Scrolling-Screenshot", "Scrolling screenshot"), self.s.hotkey_scroll.label()))).clicked() {
                     ui.close();
                     self.start_capture(&ctx, tray::Cmd::Scroll);
                 }
-                if ui.button(il(IC_VIDEO, &format!("{}   ({})", t("Video aufnehmen", "Record video"), self.s.hotkey_video.label()))).clicked() {
+                if EXTRA_MODES && ui.button(il(IC_VIDEO, &format!("{}   ({})", t("Video aufnehmen", "Record video"), self.s.hotkey_video.label()))).clicked() {
                     ui.close();
                     self.start_capture(&ctx, tray::Cmd::Video);
                 }
@@ -475,7 +547,7 @@ impl App {
                     let _ = std::fs::create_dir_all(history::dir());
                     winsys::shell_open(&history::dir().display().to_string());
                 }
-                if ui.button(il(IC_FOLDER, t("Videoordner öffnen", "Open video folder"))).clicked() {
+                if EXTRA_MODES && ui.button(il(IC_FOLDER, t("Videoordner öffnen", "Open video folder"))).clicked() {
                     ui.close();
                     let dir = self.s.video_dir.clone().unwrap_or_else(crate::video::default_dir);
                     let _ = std::fs::create_dir_all(&dir);
@@ -488,7 +560,7 @@ impl App {
                 }
                 ui.menu_button(il(IC_LANG, t("Sprache", "Language")), |ui| {
                     let cur = self.s.lang;
-                    if ui.add(Button::selectable(cur.is_none(), t("Wie Windows", "Same as Windows"))).clicked() {
+                    if ui.add(Button::selectable(cur.is_none(), if cfg!(windows) { t("Wie Windows", "Same as Windows") } else { t("Wie System", "Same as system") })).clicked() {
                         self.lang_switch(None);
                         ui.close();
                     }
@@ -740,6 +812,8 @@ impl App {
                         ui.label(RichText::new(format!("{} × {} px", d.base.width(), d.base.height())).color(MUTED).size(12.0));
                         ui.add_space(10.0);
                         ui.add(egui::Label::new(RichText::new(self.tool.hint()).color(MUTED).size(12.0)).truncate());
+                    } else if !EXTRA_MODES {
+                        ui.label(RichText::new(format!("{}: {}", t("Screenshot", "Screenshot"), self.s.hotkey_capture.label())).color(MUTED).size(12.0));
                     } else {
                         ui.label(
                             RichText::new(format!(
@@ -900,21 +974,24 @@ impl App {
             ui.label(RichText::new(t("Bildschirm aufnehmen, markieren und teilen.", "Capture, annotate and share your screen.")).size(15.0).color(MUTED));
             ui.add_space(22.0);
             ui.horizontal(|ui| {
-                let w = 4.0 * 200.0 + 3.0 * 12.0;
+                let n = if EXTRA_MODES { 4.0 } else { 2.0 };
+                let w = n * 200.0 + (n - 1.0) * 12.0;
                 ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
                 if ui.add(primary(IC_CAMERA, t("Screenshot", "Screenshot")).min_size(vec2(200.0, 46.0))).clicked() {
                     self.start_capture(&ctx, tray::Cmd::Capture);
                 }
                 ui.add_space(6.0);
                 let outline = |b: Button<'static>| b.fill(Color32::WHITE).stroke(Stroke::new(1.0, LINE)).min_size(vec2(200.0, 46.0));
-                if ui.add(outline(Button::new(il(IC_SCROLL, t("Scrolling-Screenshot", "Scrolling screenshot"))))).clicked() {
-                    self.start_capture(&ctx, tray::Cmd::Scroll);
+                if EXTRA_MODES {
+                    if ui.add(outline(Button::new(il(IC_SCROLL, t("Scrolling-Screenshot", "Scrolling screenshot"))))).clicked() {
+                        self.start_capture(&ctx, tray::Cmd::Scroll);
+                    }
+                    ui.add_space(6.0);
+                    if ui.add(outline(Button::new(il(IC_VIDEO, t("Video aufnehmen", "Record video"))))).clicked() {
+                        self.start_capture(&ctx, tray::Cmd::Video);
+                    }
+                    ui.add_space(6.0);
                 }
-                ui.add_space(6.0);
-                if ui.add(outline(Button::new(il(IC_VIDEO, t("Video aufnehmen", "Record video"))))).clicked() {
-                    self.start_capture(&ctx, tray::Cmd::Video);
-                }
-                ui.add_space(6.0);
                 if ui.add(outline(Button::new(il(IC_OPEN, t("Bild öffnen", "Open image"))))).clicked() {
                     self.dialog_open(&ctx);
                 }
@@ -1021,11 +1098,26 @@ impl App {
 
             ui.label(RichText::new(t("Tastenkürzel", "Shortcuts")).color(ACCENT_DARK).family(FontFamily::Name("strong".into())));
             self.hotkey_row(ui, 0, t("Screenshot", "Screenshot"));
-            self.hotkey_row(ui, 1, t("Scrolling-Screenshot", "Scrolling screenshot"));
-            self.hotkey_row(ui, 2, t("Video", "Video"));
+            if EXTRA_MODES {
+                self.hotkey_row(ui, 1, t("Scrolling-Screenshot", "Scrolling screenshot"));
+                self.hotkey_row(ui, 2, t("Video", "Video"));
+            }
+            #[cfg(not(windows))]
+            if self.recording.is_some() {
+                if let Some(h) = hook::recorded(ctx) {
+                    events::push(Event::HotkeyRecorded(h));
+                }
+            }
             let mut snip = self.snip_key;
-            if ui
-                .checkbox(&mut snip, t("Druck-Taste öffnet das Windows-Snipping-Tool", "Print Screen opens the Windows Snipping Tool"))
+            let snip_label = if cfg!(windows) {
+                t("Druck-Taste öffnet das Windows-Snipping-Tool", "Print Screen opens the Windows Snipping Tool")
+            } else {
+                t("Druck-Taste öffnet das GNOME-Bildschirmfoto", "Print Screen opens the GNOME screenshot tool")
+            };
+            let show_snip = cfg!(windows) || (cfg!(target_os = "linux") && gnome_desktop());
+            if show_snip
+                && ui
+                .checkbox(&mut snip, snip_label)
                 .on_hover_text(t(
                     "Ausgeschaltet bekommt SpeedyCapture die Druck-Taste. Die Änderung wirkt unter Umständen erst nach einer Neuanmeldung.",
                     "When off, SpeedyCapture gets the Print Screen key. The change may only take effect after signing in again.",
@@ -1061,6 +1153,7 @@ impl App {
             });
             ui.add_space(10.0);
 
+            if EXTRA_MODES {
             ui.label(RichText::new(t("Video", "Video")).color(ACCENT_DARK).family(FontFamily::Name("strong".into())));
             ui.horizontal(|ui| {
                 ui.label(t("Countdown vor der Aufnahme", "Countdown before recording"));
@@ -1077,10 +1170,16 @@ impl App {
                 }
             });
             ui.add_space(10.0);
+            }
 
             ui.label(RichText::new(t("Allgemein", "General")).color(ACCENT_DARK).family(FontFamily::Name("strong".into())));
             let mut auto = self.autostart;
-            if ui.checkbox(&mut auto, t("Mit Windows starten (im Hintergrund)", "Start with Windows (in the background)")).changed() && winsys::set_autostart(auto) {
+            let auto_label = if cfg!(windows) {
+                t("Mit Windows starten (im Hintergrund)", "Start with Windows (in the background)")
+            } else {
+                t("Beim Anmelden starten (im Hintergrund)", "Start at login (in the background)")
+            };
+            if ui.checkbox(&mut auto, auto_label).changed() && winsys::set_autostart(auto) {
                 self.autostart = auto;
             }
             ui.checkbox(&mut self.s.window_snap, t("Auswahl rastet an Fenstern ein", "Selection snaps to windows"));
@@ -1106,4 +1205,13 @@ impl App {
             self.settings_open = false;
         }
     }
+}
+
+/// GNOME-Desktop (Druck-Taste lässt sich dort übernehmen)
+#[allow(dead_code)]
+fn gnome_desktop() -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::desk::gnome::is_gnome();
+    #[cfg(not(target_os = "linux"))]
+    return false;
 }

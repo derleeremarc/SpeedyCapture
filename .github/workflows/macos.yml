@@ -1,0 +1,110 @@
+# macOS-Build auf einem Mac von GitHub: Universal-App (Apple Silicon + Intel), Tests,
+# Developer-ID-Signatur, Notarisierung, DMG zum Herunterladen (Artefakt des Laufs).
+# Starten: Actions > "macOS-DMG" > Run workflow
+#
+# Secrets im Repository (Settings > Secrets and variables > Actions):
+#   MACOS_CERT_P12        Developer-ID-Zertifikat mit privatem Schlüssel, .p12 als Base64
+#   MACOS_CERT_PASSWORD   Passwort der .p12
+#   ASC_KEY_ID            App-Store-Connect-API-Schlüssel (derselbe wie bei SpeedyNap)
+#   ASC_ISSUER_ID
+#   ASC_KEY_P8            Inhalt der Datei AuthKey_<KeyID>.p8
+#
+# Fehlt das Zertifikat, entsteht eine unsignierte Testversion (zip), zum Prüfen des Builds.
+
+name: macOS-DMG
+
+on:
+  workflow_dispatch:
+    inputs:
+      signieren:
+        description: "Signieren und notarisieren (aus = unsignierte Testversion)"
+        type: boolean
+        default: true
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run: cargo test --release
+
+      - name: Zertifikat in einen temporären Schlüsselbund laden
+        id: cert
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "$P12" ] || [ "${{ inputs.signieren }}" = "false" ]; then
+            echo "Ohne Signatur – unsignierte Testversion."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          KC_PW=$(openssl rand -hex 16)
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KC_PW" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KC_PW" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          security find-identity -v -p codesigning "$KC"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: API-Schlüssel für die Notarisierung ablegen
+        if: steps.cert.outputs.signed == 'true'
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Bauen, signieren, notarisieren
+        if: steps.cert.outputs.signed == 'true'
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: ./build-mac.sh
+
+      - name: Bauen (unsigniert)
+        if: steps.cert.outputs.signed != 'true'
+        run: |
+          ./build-mac.sh --dev
+          mkdir -p dist
+          ditto -c -k --keepParent target/mac/SpeedyCapture.app "dist/SpeedyCapture-unsigniert.zip"
+
+      - name: Startprobe mit Bildschirmfoto
+        continue-on-error: true
+        run: |
+          # startet Hintergrundprozess (Menüleiste) und Editor
+          open target/mac/SpeedyCapture.app
+          sleep 12
+          pgrep -fl "SpeedyCapture" || true
+          pgrep -f "SpeedyCapture --editor" >/dev/null && echo "Editor läuft." || { echo "Editor läuft nicht!"; exit 1; }
+          screencapture -x dist/startprobe.png
+          pkill -f "MacOS/SpeedyCapture" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpeedyCapture-macOS
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/startprobe.png
+          if-no-files-found: error
+
+      - name: Aufräumen
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true

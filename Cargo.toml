@@ -46,6 +46,28 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# macOS und Linux: Hintergrundprozess mit Menüleisten-/Tray-Symbol und globalen Kürzeln
+[target.'cfg(not(windows))'.dependencies]
+global-hotkey = "0.11"
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.37", default-features = false, features = ["wayland", "x11"] }
+arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
+x11rb = { version = "0.13", features = ["randr"] }
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "screenshot"] }
+pollster = "0.4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSError", "NSThread", "NSAppleEventManager", "NSAppleEventDescriptor", "NSURL", "NSDictionary", "NSValue", "NSGeometry", "NSDate", "NSRunLoop", "NSObjCRuntime", "objc2-core-services", "NSLocale"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSRunningApplication", "NSScreen", "NSWindow", "NSResponder", "NSGraphics", "NSWorkspace", "NSPasteboard", "NSPasteboardItem", "objc2-core-foundation"] }
+objc2-core-foundation = { version = "0.3", features = ["CFArray", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3", features = ["CGImage", "CGWindow", "CGDirectDisplay", "CGGeometry", "CGContext", "CGBitmapContext", "CGColorSpace", "CGDataProvider", "CGEvent", "CGEventTypes", "CGRemoteOperation"] }
+objc2-screen-capture-kit = { version = "0.3", features = ["SCShareableContent", "SCScreenshotManager", "SCStream", "SCError", "block2", "objc2-core-graphics"] }
+
 [build-dependencies]
 winresource = "0.1"
 

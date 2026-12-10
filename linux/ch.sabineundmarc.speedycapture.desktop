@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=SpeedyCapture
+GenericName=Screenshot Tool
+GenericName[de]=Bildschirmfoto-Werkzeug
+Comment=Fast screenshots with an editor for arrows, text, highlights and blur
+Comment[de]=Schnelle Bildschirmfotos mit Editor für Pfeile, Text, Markierungen und Weichzeichnen
+Exec=speedycapture %F
+Icon=ch.sabineundmarc.speedycapture
+Terminal=false
+StartupNotify=false
+StartupWMClass=ch.sabineundmarc.speedycapture
+Categories=Graphics;Utility;
+Keywords=screenshot;screen;capture;snip;annotate;
+Keywords[de]=Bildschirmfoto;Screenshot;Bildschirm;Ausschnitt;beschriften;
+MimeType=image/png;image/jpeg;image/bmp;image/gif;image/webp;
+Actions=Capture;
+
+[Desktop Action Capture]
+Name=New screenshot
+Name[de]=Neuer Screenshot
+Exec=speedycapture --capture

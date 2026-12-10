@@ -3,7 +3,7 @@
 //! Das Fenster wird beim Schließen nur ausgeblendet; SpeedyCapture läuft im
 //! Hintergrund weiter (Tray + Tastenkürzel).
 
-mod ui;
+pub(crate) mod ui;
 
 use crate::events::{self, Event};
 use crate::i18n::{self, t, Lang};
@@ -163,6 +163,7 @@ enum Drag {
 
 pub struct App {
     s: Settings,
+    #[cfg_attr(not(windows), allow(dead_code))]
     hwnd: isize,
     visible: bool,
     first_frame: bool,
@@ -318,6 +319,7 @@ impl App {
     // -----------------------------------------------------------------------
     // Fenster
 
+    #[cfg(windows)]
     fn hwnd(&self) -> windows::Win32::Foundation::HWND {
         windows::Win32::Foundation::HWND(self.hwnd as *mut _)
     }
@@ -330,6 +332,7 @@ impl App {
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        #[cfg(windows)]
         if self.hwnd != 0 {
             unsafe {
                 let h = self.hwnd();
@@ -344,6 +347,12 @@ impl App {
         self.flush(ctx);
         self.finish_editing();
         self.visible = false;
+        // Wayland kennt kein Ausblenden: dort minimieren
+        #[cfg(target_os = "linux")]
+        if crate::desk::grab::is_wayland() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            return;
+        }
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
     }
 
@@ -356,9 +365,11 @@ impl App {
             self.hidden_for_capture = true;
             self.hide_window(ctx);
         }
+        // Minimieren unter Wayland ist animiert
+        let wait = if cfg!(target_os = "linux") { 450 } else { 280 };
         std::thread::spawn(move || {
             if was_visible {
-                std::thread::sleep(std::time::Duration::from_millis(280));
+                std::thread::sleep(std::time::Duration::from_millis(wait));
             }
             tray::post(cmd);
         });
@@ -1133,6 +1144,8 @@ impl App {
     fn sync_settings(&mut self) {
         let cur = settings::get();
         if cur != self.s {
+            // zuerst speichern: unter macOS/Linux liest der Hintergrundprozess die Kürzel aus der Datei
+            settings::set(self.s.clone());
             if cur.hotkey_capture != self.s.hotkey_capture || cur.hotkey_scroll != self.s.hotkey_scroll || cur.hotkey_video != self.s.hotkey_video {
                 hook::set_hotkeys(self.s.hotkey_capture, self.s.hotkey_scroll, self.s.hotkey_video);
             }
@@ -1140,7 +1153,6 @@ impl App {
                 history::prune(self.s.history_max);
                 self.history = history::list();
             }
-            settings::set(self.s.clone());
         }
     }
 
@@ -2173,10 +2185,19 @@ impl eframe::App for App {
         }
         self.handle_events(ctx);
 
-        // Schließen blendet nur aus
+        // Schließen blendet nur aus (Windows); macOS/Linux: der Editor ist ein eigener Prozess und endet
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.hide_window(ctx);
+            #[cfg(windows)]
+            {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.hide_window(ctx);
+            }
+            #[cfg(not(windows))]
+            {
+                self.flush(ctx);
+                settings::set(self.s.clone());
+                self.quitting = true;
+            }
         }
 
         // Anmerkungen verzögert sichern

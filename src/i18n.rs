@@ -32,7 +32,7 @@ pub fn t(de: &'static str, en: &'static str) -> &'static str {
     }
 }
 
-/// Sprache des Systems: Deutsch, falls die Windows-Oberfläche deutsch ist, sonst Englisch.
+/// Sprache des Systems: Deutsch, falls die Oberfläche deutsch ist, sonst Englisch.
 pub fn system() -> Lang {
     #[cfg(windows)]
     {
@@ -42,11 +42,22 @@ pub fn system() -> Lang {
         }
         Lang::En
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        match std::env::var("LANG") {
-            Ok(l) if l.starts_with("de") => Lang::De,
-            _ => Lang::En,
+        if crate::desk::mac::prefers_german() {
+            Lang::De
+        } else {
+            Lang::En
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // erste gesetzte Variable gilt (LANGUAGE kann eine Liste sein: "de_CH:de:en")
+        let l = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default();
+        if l.starts_with("de") {
+            Lang::De
+        } else {
+            Lang::En
         }
     }
 }

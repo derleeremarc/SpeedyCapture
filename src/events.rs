@@ -18,6 +18,7 @@ pub enum Event {
     /// Editor mit Einstellungen zeigen
     OpenSettings,
     /// Video gespeichert (Pfad)
+    #[cfg_attr(not(windows), allow(dead_code))]
     VideoSaved(std::path::PathBuf),
     /// Hinweis in der Statusleiste
     Status(String),

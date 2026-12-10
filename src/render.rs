@@ -13,9 +13,15 @@ use tiny_skia::{BlendMode, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixm
 pub fn font_bytes() -> Option<&'static [u8]> {
     static F: OnceLock<Option<Vec<u8>>> = OnceLock::new();
     F.get_or_init(|| {
-        let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-        let dir = std::path::Path::new(&windir).join("Fonts");
-        ["seguisb.ttf", "segoeui.ttf", "arial.ttf"].iter().find_map(|n| std::fs::read(dir.join(n)).ok())
+        #[cfg(windows)]
+        {
+            let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+            let dir = std::path::Path::new(&windir).join("Fonts");
+            ["seguisb.ttf", "segoeui.ttf", "arial.ttf"].iter().find_map(|n| std::fs::read(dir.join(n)).ok())
+        }
+        // macOS/Linux: mitgelieferte Liberation Sans (gleiche Masse wie Arial), damit Anmerkungen überall gleich aussehen
+        #[cfg(not(windows))]
+        Some(include_bytes!("../assets/fonts/LiberationSans-Bold.ttf").to_vec())
     })
     .as_deref()
 }

@@ -1,5 +1,6 @@
-//! Einstellungen – liegen als JSON in %APPDATA%\SpeedyCapture\settings.json, weil
-//! sie schon vor dem Editor (im Hintergrund-Thread) gebraucht werden.
+//! Einstellungen – liegen als JSON in %APPDATA%\SpeedyCapture\settings.json (macOS:
+//! ~/Library/Application Support/SpeedyCapture, Linux: ~/.config/speedycapture), weil
+//! sie schon vor dem Editor (im Hintergrund) gebraucht werden.
 
 use crate::i18n::{t, Lang};
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,16 @@ impl Hotkey {
     }
 
     pub fn label(&self) -> String {
+        // macOS: Symbole in Apples Reihenfolge ⌃⌥⇧⌘ ohne Pluszeichen
+        if cfg!(target_os = "macos") {
+            let mut s = String::new();
+            for (on, sym) in [(self.ctrl, "⌃"), (self.alt, "⌥"), (self.shift, "⇧"), (self.win, "⌘")] {
+                if on {
+                    s.push_str(sym);
+                }
+            }
+            return s + &key_name(self.vk);
+        }
         let mut parts: Vec<String> = Vec::new();
         if self.ctrl {
             parts.push(t("Strg", "Ctrl").into());
@@ -34,7 +45,7 @@ impl Hotkey {
             parts.push(t("Umschalt", "Shift").into());
         }
         if self.win {
-            parts.push("Win".into());
+            parts.push(if cfg!(windows) { "Win" } else { t("Super", "Super") }.into());
         }
         parts.push(key_name(self.vk));
         parts.join("+")
@@ -50,6 +61,14 @@ pub fn key_name(vk: u32) -> String {
         0x13 => return t("Pause", "Pause").into(),
         0x91 => return t("Rollen", "Scroll Lock").into(),
         0x2D => return t("Einfg", "Insert").into(),
+        #[cfg(not(windows))]
+        0x2E => return t("Entf", "Delete").into(),
+        #[cfg(not(windows))]
+        0x20 => return t("Leertaste", "Space").into(),
+        #[cfg(not(windows))]
+        0x24 => return "Pos1".into(),
+        #[cfg(not(windows))]
+        0x23 => return t("Ende", "End").into(),
         _ => {}
     }
     #[cfg(windows)]
@@ -122,13 +141,24 @@ pub struct Settings {
     pub last_dir: Option<PathBuf>,
 }
 
+/// Standardkürzel: Druck / Umschalt+Druck / Alt+Druck; macOS (ohne Druck-Taste): ⇧⌘2 / ⌥⇧⌘2 / ⌃⇧⌘2
+fn default_hotkeys() -> [Hotkey; 3] {
+    if cfg!(target_os = "macos") {
+        let base = Hotkey { vk: 0x32, ctrl: false, shift: true, alt: false, win: true };
+        [base, Hotkey { alt: true, ..base }, Hotkey { ctrl: true, ..base }]
+    } else {
+        [Hotkey::plain(VK_SNAPSHOT), Hotkey { shift: true, ..Hotkey::plain(VK_SNAPSHOT) }, Hotkey { alt: true, ..Hotkey::plain(VK_SNAPSHOT) }]
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
+        let [hotkey_capture, hotkey_scroll, hotkey_video] = default_hotkeys();
         Settings {
             lang: None,
-            hotkey_capture: Hotkey::plain(VK_SNAPSHOT),
-            hotkey_scroll: Hotkey { shift: true, ..Hotkey::plain(VK_SNAPSHOT) },
-            hotkey_video: Hotkey { alt: true, ..Hotkey::plain(VK_SNAPSHOT) },
+            hotkey_capture,
+            hotkey_scroll,
+            hotkey_video,
             video_countdown: 3,
             video_dir: None,
             copy_after_capture: true,
@@ -156,8 +186,14 @@ impl Default for Settings {
 }
 
 pub fn config_dir() -> PathBuf {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("SpeedyCapture")
+    #[cfg(windows)]
+    return std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("SpeedyCapture");
+    #[cfg(not(windows))]
+    return crate::winsys::config_dir();
+}
+
+fn load() -> Settings {
+    std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 fn path() -> PathBuf {
@@ -166,10 +202,7 @@ fn path() -> PathBuf {
 
 fn global() -> &'static Mutex<Settings> {
     static S: OnceLock<Mutex<Settings>> = OnceLock::new();
-    S.get_or_init(|| {
-        let s = std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Mutex::new(s)
-    })
+    S.get_or_init(|| Mutex::new(load()))
 }
 
 pub fn get() -> Settings {
@@ -190,4 +223,10 @@ pub fn set(s: Settings) {
             let _ = std::fs::rename(&tmp, path());
         }
     }
+}
+
+/// Neu von der Platte lesen (macOS/Linux: ein anderer Prozess hat sie geändert)
+#[cfg(not(windows))]
+pub fn reload() {
+    *global().lock().unwrap() = load();
 }

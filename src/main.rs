@@ -1,4 +1,4 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 //! SpeedyCapture – Bildschirmaufnahmen mit Editor.
 //!
@@ -7,29 +7,52 @@
 //! - `tray`: Tray-Symbol und Aufnahmeabläufe im Hintergrund-Thread
 //! - `overlay`, `scroll`, `stitch`, `capture`: Auswahl und Aufnahme (Win32/GDI)
 //! - `app`: Editor (egui), meist versteckt; Schließen blendet ihn nur aus
+//!
+//! macOS und Linux (`desk`): Ein Hintergrundprozess hält Menüleisten-/Tray-Symbol,
+//! Kürzel und Zwischenablage; Auswahl und Editor laufen als eigene Fenster-Prozesse.
 
 mod app;
-mod capture;
 mod events;
 mod export;
 mod history;
-mod hook;
 mod i18n;
 mod images;
 mod items;
-mod overlay;
 mod render;
-mod scroll;
 mod settings;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod stitch;
+
+#[cfg(windows)]
+mod capture;
+#[cfg(windows)]
+mod hook;
+#[cfg(windows)]
+mod overlay;
+#[cfg(windows)]
+mod scroll;
+#[cfg(windows)]
 mod tray;
+#[cfg(windows)]
 mod video;
+#[cfg(windows)]
 mod winsys;
 
-use std::sync::Arc;
-use tray::Cmd;
+#[cfg(not(windows))]
+mod desk;
+#[cfg(not(windows))]
+use desk::{hook, sys as winsys, tray, video};
 
+use std::sync::Arc;
+
+#[cfg(not(windows))]
 fn main() -> eframe::Result {
+    desk::main()
+}
+
+#[cfg(windows)]
+fn main() -> eframe::Result {
+    use tray::Cmd;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |a: &str| args.iter().any(|x| x == a);
     let cmd = if has("--capture") {
@@ -109,9 +132,17 @@ fn main() -> eframe::Result {
         _ => {}
     }
 
+    let res = run_editor(start_hidden, files);
+    tray::shutdown();
+    // Hintergrund-Threads (Hook, Tray) mitbeenden
+    std::process::exit(if res.is_ok() { 0 } else { 1 });
+}
+
+/// Editor-Fenster starten (unter Windows meist versteckt im Hintergrund).
+fn run_editor(start_hidden: bool, files: Vec<std::path::PathBuf>) -> eframe::Result {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("SpeedyCapture")
-        .with_app_id("SpeedyCapture")
+        .with_app_id(if cfg!(target_os = "linux") { "ch.sabineundmarc.speedycapture" } else { "SpeedyCapture" })
         .with_inner_size([1180.0, 760.0])
         .with_min_inner_size([720.0, 460.0])
         .with_drag_and_drop(true);
@@ -121,12 +152,5 @@ fn main() -> eframe::Result {
         viewport = viewport.with_icon(Arc::new(egui::IconData { rgba: rgba.into_raw(), width, height }));
     }
     let options = eframe::NativeOptions { viewport, persist_window: true, centered: true, run_and_return: false, ..Default::default() };
-    let res = eframe::run_native(
-        "SpeedyCapture",
-        options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, start_hidden, files)))),
-    );
-    tray::shutdown();
-    // Hintergrund-Threads (Hook, Tray) mitbeenden
-    std::process::exit(if res.is_ok() { 0 } else { 1 });
+    eframe::run_native("SpeedyCapture", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, start_hidden, files)))))
 }
