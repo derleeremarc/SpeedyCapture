@@ -32,11 +32,11 @@ Editorfensters beendet das Programm nicht.
 ### Scrolling-Screenshot
 
 Bereich wählen (standardmäßig rastet die Auswahl auf den scrollbaren Inhaltsbereich ein), „Scrollen starten“ –
-SpeedyCapture scrollt per Mausrad automatisch weiter und setzt die Bilder zusammen. Feststehende Kopf- und
-Fußzeilen werden erkannt und nur einmal übernommen, feste Seitenleisten neben dem Inhalt stören nicht. Die
-Aufnahme endet nie von selbst: Am Seitenende wartet sie („Ende erreicht“), übernommen wird mit **Mausklick**
-(irgendwo), **Enter** oder „Fertig“; **Esc**/✕ bricht ab. Klicks und Mausrad gehen währenddessen nicht an die
-gescrollte Seite. Maus aus dem Bereich bewegen = pausieren.
+dann selbst scrollen (Mausrad, Touchpad oder Tastatur), in beliebigem Tempo. SpeedyCapture fotografiert laufend
+mit und setzt jedes neue Stück unten an. Feststehende Kopf- und Fußzeilen werden erkannt und nur einmal
+übernommen, feste Seitenleisten neben dem Inhalt stören nicht. Fertig mit **Mausklick** (irgendwo), **Enter**
+oder „Fertig“; **Esc**/✕ bricht ab. Der Abschlussklick geht nicht an die gescrollte Seite. Wurde zu weit auf
+einmal gescrollt, meldet das Bedienfeld es – kurz zurückscrollen, dann geht es weiter.
 
 ### Video
 

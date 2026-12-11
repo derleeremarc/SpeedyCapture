@@ -1,18 +1,19 @@
-//! Scrolling-Screenshot: Der gewählte Bereich wird automatisch per Mausrad
-//! weitergescrollt, nach jedem Schritt abfotografiert und zusammengesetzt.
+//! Scrolling-Screenshot: Der Nutzer scrollt den gewählten Bereich selbst (Maus,
+//! Touchpad, Tastatur); SpeedyCapture fotografiert laufend mit und setzt die
+//! neuen Teile unten an.
 //!
 //! Ein türkiser Rahmen markiert den Bereich, ein kleines Bedienfeld zeigt den
 //! Fortschritt (Fertig / Abbrechen). Beide sind von Bildschirmaufnahmen
-//! ausgenommen. Verlässt die Maus den Bereich, pausiert das Scrollen.
+//! ausgenommen.
 //!
-//! Die Aufnahme endet nie von selbst: Am Seitenende (oder wenn kein Anschluss
-//! mehr gefunden wird) wartet sie, bis der Nutzer mit einem Mausklick, Enter
-//! oder „Fertig“ übernimmt bzw. mit Esc/✕ abbricht. Ein Low-Level-Maus-Hook
-//! fängt dafür Klicks ab (sie sollen nicht in der gescrollten Seite landen) und
-//! verschluckt das Mausrad des Nutzers, damit es das automatische Scrollen nicht
-//! durcheinanderbringt.
+//! Die Aufnahme endet nie von selbst: übernommen wird mit einem Mausklick
+//! (irgendwo außerhalb des Bedienfelds), Enter oder „Fertig“, abgebrochen mit
+//! Esc/✕. Ein Low-Level-Maus-Hook fängt dafür die Klicks ab, damit sie nicht in
+//! der gescrollten Seite landen; Mausrad und Touchpad bleiben unberührt.
+//! Wird zu weit auf einmal gescrollt (keine Überlappung mehr), meldet das
+//! Bedienfeld es – ein kurzes Zurückscrollen genügt, dann geht es weiter.
 
-use crate::capture::{self, Shot};
+use crate::capture;
 use crate::hook::{self, Route};
 use crate::i18n::t;
 use crate::overlay::{self, accent, draw_text, fill, font, rgb, round_rect, Canvas};
@@ -23,7 +24,7 @@ use windows::core::w;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Höchste Bildhöhe (Pixel)
@@ -31,12 +32,11 @@ const MAX_H: usize = 40_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
+    /// noch nichts gescrollt
+    Waiting,
     Scrolling,
-    Paused,
-    /// Seitenende erreicht – wartet auf Klick/Enter
-    End,
-    /// kein Anschluss gefunden – wartet auf Klick/Enter
-    Stuck,
+    /// Anschluss verloren (zu weit gescrollt) – etwas zurückscrollen
+    Lost,
     /// Höchsthöhe erreicht
     Full,
 }
@@ -93,62 +93,6 @@ pub fn pump(ms: u64) {
     }
 }
 
-/// Markierung für eigene Eingaben (dwExtraInfo), damit der Maus-Hook sie erkennt
-const OWN_INPUT: usize = 0x5C5C_0001;
-
-fn wheel(delta: i32) {
-    let input = INPUT {
-        r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 { mi: MOUSEINPUT { mouseData: delta as u32, dwFlags: MOUSEEVENTF_WHEEL, dwExtraInfo: OWN_INPUT, ..Default::default() } },
-    };
-    unsafe {
-        SendInput(&[input], std::mem::size_of::<INPUT>() as i32);
-    }
-}
-
-/// Aufnehmen, bis sich das Bild nicht mehr ändert (Scroll-Animationen abwarten).
-fn settle(r: RECT) -> Shot {
-    let mut a = capture::grab(r);
-    let mut same = 0;
-    for _ in 0..30 {
-        pump(40);
-        let b = capture::grab(r);
-        if b.bgra == a.bgra {
-            // zweimal hintereinander still: auch langsam auslaufende Animationen sind fertig
-            same += 1;
-            if same >= 2 {
-                return b;
-            }
-        } else {
-            same = 0;
-        }
-        a = b;
-    }
-    a
-}
-
-/// Um `delta` scrollen (positiv = nach unten), aufgeteilt in normale Rastungen –
-/// manche Programme (z. B. Edge) scrollen bei großen Werten nicht proportional.
-fn scroll_by(delta: i32) {
-    let mut rest = delta.abs();
-    while rest > 0 {
-        let d = rest.min(120);
-        wheel(if delta > 0 { -d } else { d });
-        rest -= d;
-        if rest > 0 {
-            pump(30);
-        }
-    }
-}
-
-fn cursor_in(r: RECT) -> bool {
-    let mut p = POINT::default();
-    unsafe {
-        let _ = GetCursorPos(&mut p);
-    }
-    capture::contains(&r, p)
-}
-
 // --- Maus-Hook (eigener Thread, damit er auch während der Bildaufnahme sofort antwortet)
 
 static HOOK_PANEL: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
@@ -159,27 +103,22 @@ unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
     use std::sync::atomic::Ordering;
     if code == HC_ACTION as i32 {
         let m = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
-        // nur das eigene Mausrad durchlassen (auch per Tool eingespeiste Klicks gelten als Nutzer)
-        let own = m.dwExtraInfo == OWN_INPUT;
         let panel = HWND(HOOK_PANEL.load(Ordering::SeqCst) as *mut _);
         let mut pr = RECT::default();
         let on_panel = unsafe { GetWindowRect(panel, &mut pr) }.is_ok() && capture::contains(&pr, m.pt);
-        if !own {
-            match wp.0 as u32 {
-                // Klicks aufs Bedienfeld normal durchlassen (Knöpfe)
-                WM_LBUTTONDOWN | WM_RBUTTONDOWN if !on_panel => {
-                    if wp.0 as u32 == WM_LBUTTONDOWN {
-                        unsafe {
-                            let _ = PostMessageW(Some(panel), overlay::WM_APP_KEY, WPARAM(0x0D), LPARAM(0));
-                        }
+        match wp.0 as u32 {
+            // Klicks aufs Bedienfeld normal durchlassen (Knöpfe); sonst: linker Klick = Fertig
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN if !on_panel => {
+                if wp.0 as u32 == WM_LBUTTONDOWN {
+                    unsafe {
+                        let _ = PostMessageW(Some(panel), overlay::WM_APP_KEY, WPARAM(0x0D), LPARAM(0));
                     }
-                    SWALLOW_UP.store(true, Ordering::SeqCst);
-                    return LRESULT(1);
                 }
-                WM_LBUTTONUP | WM_RBUTTONUP if SWALLOW_UP.swap(false, Ordering::SeqCst) => return LRESULT(1),
-                WM_MOUSEWHEEL | WM_MOUSEHWHEEL => return LRESULT(1),
-                _ => {}
+                SWALLOW_UP.store(true, Ordering::SeqCst);
+                return LRESULT(1);
             }
+            WM_LBUTTONUP | WM_RBUTTONUP if SWALLOW_UP.swap(false, Ordering::SeqCst) => return LRESULT(1),
+            _ => {}
         }
     }
     unsafe { CallNextHookEx(None, code, wp, lp) }
@@ -234,7 +173,7 @@ pub fn run(r: RECT) -> Option<image::RgbaImage> {
         frame: HWND::default(),
         done: None,
         height: (r.bottom - r.top) as usize,
-        state: State::Scrolling,
+        state: State::Waiting,
         btns: [RECT::default(); 2],
         hover: None,
         scale: s,
@@ -313,95 +252,47 @@ pub fn run(r: RECT) -> Option<image::RgbaImage> {
         hook::set_route(Route::Forward { hwnd, all_keys: false });
         mouse_tid = start_mouse_hook(hwnd);
 
-        // Maus in den Bereich, damit das Mausrad dort ankommt
+        // Maus in den Bereich, damit das Mausrad gleich dort ankommt
         let _ = SetCursorPos((r.left + r.right) / 2, (r.top + r.bottom) / 2);
     }
 
     pump(300);
     let (w, h) = ((r.right - r.left) as usize, (r.bottom - r.top) as usize);
-    let first = settle(r);
-    let mut st = Stitcher::new(first.bgra, w, h, 4);
-    let mut delta: i32 = 120;
-    let mut unchanged = 0;
-    let mut fails = 0;
-    // Zustand ohne Pause (Scrollen / Ende / kein Anschluss / voll)
-    let mut state = State::Scrolling;
+    let first = capture::grab(r).bgra;
+    let mut grabbed = first.clone();
+    let mut pushed = first.clone();
+    let mut st = Stitcher::new(first, w, h, 4);
+    let mut state = State::Waiting;
+    // Laufend mitfotografieren. Angesetzt wird ein Bild, sobald es kurz stillsteht
+    // (zweimal gleich) – mitten im Scrollen sind Browser oft noch nicht fertig
+    // gezeichnet.
     loop {
         if with(|p| p.done.is_some()).unwrap_or(true) {
             break;
         }
-        if matches!(state, State::Stuck | State::Full) {
-            // nichts mehr zu tun – auf Klick/Enter warten
-            pump(200);
+        pump(50);
+        if state == State::Full {
             continue;
         }
-        if !cursor_in(r) {
-            update_panel(|p| p.state = State::Paused);
-            pump(120);
+        let f = capture::grab(r).bgra;
+        let still = f == grabbed;
+        grabbed = f;
+        if !still || grabbed == pushed {
             continue;
         }
-        update_panel(|p| p.state = state);
-        if state == State::End {
-            // Seitenende: gelegentlich nachsehen, ob noch Inhalt nachgeladen wurde
-            pump(600);
-            if with(|p| p.done.is_some()).unwrap_or(true) || !cursor_in(r) {
-                continue;
-            }
-        }
-        scroll_by(delta);
-        pump(120);
-        let f = settle(r);
-        if with(|p| p.done == Some(false)).unwrap_or(true) {
-            break;
-        }
-        match st.push(f.bgra) {
-            Step::Unchanged => {
-                if delta < 120 {
-                    delta = 120;
-                } else {
-                    unchanged += 1;
-                    if unchanged >= 3 {
-                        state = State::End;
-                    }
-                }
-            }
-            Step::Appended(dy) => {
-                unchanged = 0;
-                fails = 0;
-                state = State::Scrolling;
-                // Schrittweite anpassen: etwa die halbe Bereichshöhe pro Schritt, damit
-                // sich die Bilder sicher überlappen; höchstens verdoppeln/halbieren
-                let per_unit = dy as f32 / delta as f32;
-                if per_unit > 0.0 {
-                    let target = (h as f32 * 0.5 / per_unit / 30.0).floor() as i32 * 30;
-                    delta = target.clamp(delta / 2, delta * 2).clamp(30, 1200);
-                    if dy as f32 > h as f32 * 0.7 {
-                        delta = (delta / 2).max(30);
-                    }
-                }
-            }
-            Step::NoMatch => {
-                // zu weit: zurück und kleiner
-                fails += 1;
-                scroll_by(-delta);
-                pump(120);
-                let _ = settle(r);
-                delta = (delta / 2).max(30);
-                if fails >= 5 {
-                    // nicht weiter hin- und herscrollen: Bisheriges behalten und warten
-                    state = State::Stuck;
-                }
-            }
-        }
+        pushed = grabbed.clone();
+        let next = match st.push(grabbed.clone()) {
+            Step::Unchanged => state,
+            Step::Appended(_) => State::Scrolling,
+            // nach oben gescrollt oder zu weit auf einmal: bisheriges Bild bleibt
+            // Bezug, bis der Inhalt wieder anschließt
+            Step::NoMatch => State::Lost,
+        };
+        state = if st.height() >= MAX_H { State::Full } else { next };
         let height = st.height();
-        if height >= MAX_H {
-            state = State::Full;
-        }
         update_panel(|p| {
             p.height = height;
-            if p.state != State::Paused {
-                p.state = state;
-            }
+            p.state = state;
         });
     }
     let ok = with(|p| p.done != Some(false)).unwrap_or(false);
@@ -455,18 +346,18 @@ fn paint_panel(p: &mut Panel, dc: HDC, rc: RECT) {
     // Status
     let dot = RECT { left: pad, top: rc.bottom / 2 - (5.0 * s) as i32, right: pad + (10.0 * s) as i32, bottom: rc.bottom / 2 + (5.0 * s) as i32 };
     let dot_color = match p.state {
-        State::Paused | State::Stuck => rgb(251, 140, 0),
-        State::End | State::Full => rgb(46, 160, 67),
-        State::Scrolling => accent(),
+        State::Lost => rgb(251, 140, 0),
+        State::Full => rgb(46, 160, 67),
+        State::Waiting | State::Scrolling => accent(),
     };
     round_rect(b, dot, (10.0 * s) as i32, dot_color, None);
     let px = fmt_thousands(p.height);
+    let done = t("Klick oder Enter beendet", "click or Enter finishes");
     let status = match p.state {
-        State::Paused => t("Pausiert – Maus in den Bereich bewegen · Klick/Enter beendet", "Paused – move the mouse into the area · click/Enter finishes").to_string(),
-        State::Scrolling => format!("{} {px} px · {}", t("Scrollt …", "Scrolling …"), t("Klick oder Enter beendet", "click or Enter finishes")),
-        State::End => format!("{} · {px} px · {}", t("Ende erreicht", "End reached"), t("Klick oder Enter übernimmt", "click or Enter to finish")),
-        State::Stuck => format!("{} · {px} px · {}", t("Kein Weiterscrollen möglich", "Can't scroll further"), t("Klick oder Enter übernimmt", "click or Enter to finish")),
-        State::Full => format!("{} · {px} px · {}", t("Maximale Höhe erreicht", "Maximum height reached"), t("Klick oder Enter übernimmt", "click or Enter to finish")),
+        State::Waiting => format!("{} · {done}", t("Jetzt nach unten scrollen", "Now scroll down")),
+        State::Scrolling => format!("{px} px · {done}"),
+        State::Lost => t("Zu weit gescrollt – etwas zurückscrollen", "Scrolled too far – scroll back a little").to_string(),
+        State::Full => format!("{} · {px} px · {done}", t("Maximale Höhe erreicht", "Maximum height reached")),
     };
     let bw = (96.0 * s) as i32;
     let bh = (34.0 * s) as i32;
