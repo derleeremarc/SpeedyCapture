@@ -30,23 +30,27 @@ pub struct Stitcher {
     /// Höhe der Fußzeile (wird beim ersten echten Scrollschritt festgelegt)
     footer: Option<usize>,
     last_dy: Option<usize>,
+    /// Spalten, die sich beim Scrollen bewegt haben (alle Schritte zusammen)
+    moved: Option<(usize, usize)>,
 }
 
-/// Prüfsummen je Zeile über die Spalten `x0..x1`
-fn row_hashes(frame: &[u8], w: usize, h: usize, bpp: usize, x0: usize, x1: usize) -> Vec<u64> {
+/// Prüfsummen je Zeile über die Spaltenabschnitte `runs` (jeweils `x0..x1`)
+fn row_hashes(frame: &[u8], w: usize, h: usize, bpp: usize, runs: &[(usize, usize)]) -> Vec<u64> {
     (0..h)
         .map(|y| {
-            let row = &frame[(y * w + x0) * bpp..(y * w + x1) * bpp];
             // FNV-1a über 8-Byte-Blöcke
             let mut hsh: u64 = 0xcbf29ce484222325;
-            let mut chunks = row.chunks_exact(8);
-            for c in &mut chunks {
-                hsh ^= u64::from_le_bytes(c.try_into().unwrap());
-                hsh = hsh.wrapping_mul(0x100000001b3);
-            }
-            for &b in chunks.remainder() {
-                hsh ^= b as u64;
-                hsh = hsh.wrapping_mul(0x100000001b3);
+            for &(x0, x1) in runs {
+                let row = &frame[(y * w + x0) * bpp..(y * w + x1) * bpp];
+                let mut chunks = row.chunks_exact(8);
+                for c in &mut chunks {
+                    hsh ^= u64::from_le_bytes(c.try_into().unwrap());
+                    hsh = hsh.wrapping_mul(0x100000001b3);
+                }
+                for &b in chunks.remainder() {
+                    hsh ^= b as u64;
+                    hsh = hsh.wrapping_mul(0x100000001b3);
+                }
             }
             hsh
         })
@@ -56,7 +60,7 @@ fn row_hashes(frame: &[u8], w: usize, h: usize, bpp: usize, x0: usize, x1: usize
 impl Stitcher {
     pub fn new(first: Vec<u8>, w: usize, h: usize, bpp: usize) -> Self {
         assert_eq!(first.len(), w * h * bpp);
-        Stitcher { w, h, bpp, body: first.clone(), prev: first, footer: None, last_dy: None }
+        Stitcher { w, h, bpp, body: first.clone(), prev: first, footer: None, last_dy: None, moved: None }
     }
 
     /// Bisherige Gesamthöhe
@@ -112,12 +116,41 @@ impl Stitcher {
         if diff_rows as f32 <= h as f32 * 0.015 || x1 <= x0 + 8 {
             return Step::Unchanged;
         }
+        let block = (x0, x1);
         // Rechts im bewegten Bereich liegt meist die Scrollleiste (wandernder Griff)
         if x1 - x0 >= 160 {
             x1 -= 24;
         }
-        let ha = row_hashes(&self.prev, w, h, bpp, x0, x1);
-        let hb = row_hashes(&frame, w, h, bpp, x0, x1);
+        // Nur Spalten vergleichen, die sich verändert haben: Unveränderte tragen
+        // nichts bei, können aber stören – etwa eine feste Seitenleiste (vertikale
+        // Tabs), die direkt an den Inhalt grenzt und in den Block geraten ist.
+        let mut runs = Vec::new();
+        let mut x = x0;
+        while x < x1 {
+            if !col[x] {
+                x += 1;
+                continue;
+            }
+            let s = x;
+            while x < x1 && col[x] {
+                x += 1;
+            }
+            runs.push((s, x));
+        }
+        // Schmale, abgesetzte Abschnitte am Rand gehören meist zu etwas Festem,
+        // das sich nur verändert hat (Ladeanzeige in einem Tab, Hover) – weg damit
+        while runs.len() > 1 && runs[0].1 - runs[0].0 < 32 && runs[1].0 - runs[0].1 >= 4 {
+            runs.remove(0);
+        }
+        while let [.., a, b] = runs[..] {
+            if b.1 - b.0 < 32 && b.0 - a.1 >= 4 {
+                runs.pop();
+            } else {
+                break;
+            }
+        }
+        let ha = row_hashes(&self.prev, w, h, bpp, &runs);
+        let hb = row_hashes(&frame, w, h, bpp, &runs);
 
         // feststehender Kopf- und Fußbereich
         let top = ha.iter().zip(&hb).take_while(|(a, b)| a == b).count();
@@ -213,6 +246,12 @@ impl Stitcher {
         self.body.extend_from_slice(&frame[(end - dy) * w * bpp..end * w * bpp]);
         self.prev = frame;
         self.last_dy = Some(dy);
+        // Bewegt hat sich, was in diesem Schritt nicht unverändert blieb
+        let (m0, m1) = (runs.first().map_or(block.0, |r| r.0), block.1);
+        self.moved = Some(match self.moved {
+            None => (m0, m1),
+            Some((a, b)) => (a.min(m0), b.max(m1)),
+        });
         Step::Appended(dy)
     }
 
@@ -223,7 +262,36 @@ impl Stitcher {
             self.body.extend_from_slice(&self.prev[(h - f) * w * bpp..]);
         }
         let rows = self.body.len() / (w * bpp);
-        (w, rows, self.body)
+        // Feste Seitenleisten links/rechts abschneiden: Sie würden im angesetzten
+        // Teil bruchstückhaft wiederholt. Erhalten bleibt alles, was sich bewegt
+        // hat, plus einfarbige Spalten daneben (Seitenränder des Inhalts).
+        let Some((m0, m1)) = self.moved else { return (w, rows, self.body) };
+        // geprüft wird nur der angesetzte Teil (ohne Fußzeile)
+        let first = h - self.footer.unwrap_or(0);
+        let last = rows - self.footer.unwrap_or(0);
+        if last <= first + 1 {
+            return (w, rows, self.body);
+        }
+        let plain = |x: usize| {
+            let px = |y: usize| &self.body[(y * w + x) * bpp..(y * w + x + 1) * bpp];
+            (first + 1..last).all(|y| px(y) == px(first))
+        };
+        let (mut l, mut r) = (m0, m1);
+        while l > 0 && plain(l - 1) {
+            l -= 1;
+        }
+        while r < w && plain(r) {
+            r += 1;
+        }
+        if l == 0 && r == w {
+            return (w, rows, self.body);
+        }
+        let nw = r - l;
+        let mut out = Vec::with_capacity(nw * rows * bpp);
+        for y in 0..rows {
+            out.extend_from_slice(&self.body[(y * w + l) * bpp..(y * w + r) * bpp]);
+        }
+        (nw, rows, out)
     }
 }
 
@@ -403,11 +471,51 @@ mod tests {
             let r = s.push(make(pos));
             assert!(matches!(r, Step::Appended(_)), "pos {pos}: {r:?}");
         }
-        let (_, rows, px) = s.finish();
+        let (nw, rows, px) = s.finish();
         assert_eq!(rows, total);
+        // Seitenleiste abgeschnitten, Scrollleiste und einfarbiger Rest bleiben
+        assert_eq!(nw, w - side);
         for y in 0..total {
-            assert_eq!(&px[y * w + side..y * w + side + cw], &d[y * cw..(y + 1) * cw], "Zeile {y}");
+            assert_eq!(&px[y * nw..y * nw + cw], &d[y * cw..(y + 1) * cw], "Zeile {y}");
         }
+    }
+
+    /// Vertikale Tabs direkt neben dem Inhalt, in denen sich etwas bewegt
+    /// (Ladeanzeige) – dürfen weder den Anschluss stören noch im Ergebnis landen
+    #[test]
+    fn adjacent_tab_strip_with_spinner() {
+        let (w, h, total, side) = (300, 160, 700, 40);
+        let cw = w - side;
+        let d = doc(cw, total);
+        let make = |pos: usize, k: usize| {
+            let mut f = vec![0u8; w * h];
+            for y in 0..h {
+                for x in 0..side {
+                    f[y * w + x] = ((x * 5 + y * 11) % 89) as u8; // Tab-Symbole, fest
+                }
+                // Ladeanzeige im zweiten Tab
+                if (40..52).contains(&y) {
+                    for x in 10..22 {
+                        f[y * w + x] = (k * 40 % 250) as u8 + 3;
+                    }
+                }
+                for x in 0..cw {
+                    f[y * w + side + x] = d[(pos + y) * cw + x];
+                }
+            }
+            f
+        };
+        let mut s = Stitcher::new(make(0, 0), w, h, 1);
+        let (mut pos, mut k) = (0, 0);
+        while pos + h < total {
+            pos = (pos + 35).min(total - h);
+            k += 1;
+            let r = s.push(make(pos, k));
+            assert!(matches!(r, Step::Appended(_)), "pos {pos}: {r:?}");
+        }
+        let (nw, rows, px) = s.finish();
+        assert_eq!((nw, rows), (cw, total));
+        assert_eq!(px, d);
     }
 }
 
