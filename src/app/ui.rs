@@ -848,6 +848,7 @@ impl App {
         }
         if ui.add(Button::selectable(self.fit, il(IC_FIT, t("Einpassen", "Fit"))).min_size(vec2(0.0, 22.0))).on_hover_text(t("An Fenster anpassen (Strg+0)", "Fit to window (Ctrl+0)")).clicked() {
             self.fit = true;
+            self.pan = Vec2::ZERO;
         }
         ui.spacing_mut().item_spacing.x = 6.0;
     }

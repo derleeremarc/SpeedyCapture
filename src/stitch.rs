@@ -1,10 +1,12 @@
 //! Scrolling-Screenshot: aufeinanderfolgende Bilder desselben Bereichs zu einem
 //! langen Bild zusammensetzen.
 //!
-//! Verglichen wird zeilenweise über Prüfsummen. Feststehende Kopf- und Fußzeilen
-//! (z. B. eine fixierte Navigationsleiste) werden erkannt: Kopfzeilen bleiben
-//! nur oben, die Fußzeile kommt einmal ans Ende. Der rechte Rand (Scrollleiste,
-//! deren Griff wandert) wird beim Vergleich ignoriert.
+//! Verglichen wird zeilenweise über Prüfsummen – aber nur im Spaltenbereich, der
+//! sich beim Scrollen tatsächlich verändert. Feststehende Teile daneben (z. B.
+//! eine Seitenleiste) stören so nicht. Am rechten Rand dieses Bereichs liegt
+//! meist die Scrollleiste, deren Griff wandert; er wird ignoriert. Feststehende
+//! Kopf- und Fußzeilen (z. B. eine fixierte Navigationsleiste) werden erkannt:
+//! Kopfzeilen bleiben nur oben, die Fußzeile kommt einmal ans Ende.
 
 /// Ergebnis eines neuen Bildes
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,21 +24,19 @@ pub struct Stitcher {
     h: usize,
     /// Bytes je Pixel
     bpp: usize,
-    /// Breite (in Pixeln), die beim Vergleich zählt
-    cmp_w: usize,
     /// bisheriges Ergebnis ohne Fußzeile
     body: Vec<u8>,
     prev: Vec<u8>,
-    prev_hash: Vec<u64>,
     /// Höhe der Fußzeile (wird beim ersten echten Scrollschritt festgelegt)
     footer: Option<usize>,
     last_dy: Option<usize>,
 }
 
-fn row_hashes(frame: &[u8], w: usize, h: usize, bpp: usize, cmp_w: usize) -> Vec<u64> {
+/// Prüfsummen je Zeile über die Spalten `x0..x1`
+fn row_hashes(frame: &[u8], w: usize, h: usize, bpp: usize, x0: usize, x1: usize) -> Vec<u64> {
     (0..h)
         .map(|y| {
-            let row = &frame[y * w * bpp..(y * w + cmp_w) * bpp];
+            let row = &frame[(y * w + x0) * bpp..(y * w + x1) * bpp];
             // FNV-1a über 8-Byte-Blöcke
             let mut hsh: u64 = 0xcbf29ce484222325;
             let mut chunks = row.chunks_exact(8);
@@ -56,28 +56,69 @@ fn row_hashes(frame: &[u8], w: usize, h: usize, bpp: usize, cmp_w: usize) -> Vec
 impl Stitcher {
     pub fn new(first: Vec<u8>, w: usize, h: usize, bpp: usize) -> Self {
         assert_eq!(first.len(), w * h * bpp);
-        let sb = if w >= 160 { 24 } else { 0 };
-        let cmp_w = w - sb;
-        let prev_hash = row_hashes(&first, w, h, bpp, cmp_w);
-        Stitcher { w, h, bpp, cmp_w, body: first.clone(), prev: first, prev_hash, footer: None, last_dy: None }
+        Stitcher { w, h, bpp, body: first.clone(), prev: first, footer: None, last_dy: None }
     }
 
     /// Bisherige Gesamthöhe
     pub fn height(&self) -> usize {
-        self.body.len() / (self.w * self.bpp) + if self.footer.is_some() { self.footer.unwrap_or(0) } else { 0 }
+        self.body.len() / (self.w * self.bpp) + self.footer.unwrap_or(0)
     }
 
     pub fn push(&mut self, frame: Vec<u8>) -> Step {
         let (w, h, bpp) = (self.w, self.h, self.bpp);
         assert_eq!(frame.len(), w * h * bpp);
-        let hb = row_hashes(&frame, w, h, bpp, self.cmp_w);
-        let ha = &self.prev_hash;
 
+        // Welche Zeilen und Spalten haben sich verändert?
+        let mut diff_rows = 0usize;
+        let mut col = vec![false; w];
+        for y in 0..h {
+            let a = &self.prev[y * w * bpp..(y + 1) * w * bpp];
+            let b = &frame[y * w * bpp..(y + 1) * w * bpp];
+            if a == b {
+                continue;
+            }
+            diff_rows += 1;
+            for (x, (p, q)) in a.chunks_exact(bpp).zip(b.chunks_exact(bpp)).enumerate() {
+                if p != q {
+                    col[x] = true;
+                }
+            }
+        }
+        // breitester zusammenhängender Block geänderter Spalten (Lücken bis 48 px,
+        // etwa leere Ränder im Inhalt, zählen dazu). Einzelne Änderungen daneben –
+        // ein Fensterrahmen, der beim Aktivieren die Farbe wechselt, ein Hover in
+        // einer festen Seitenleiste – bleiben so außen vor.
+        let (mut x0, mut x1) = (0usize, 0usize);
+        let mut x = 0;
+        while x < w {
+            if !col[x] {
+                x += 1;
+                continue;
+            }
+            let start = x;
+            let mut last = x;
+            while x < w && x - last <= 48 {
+                if col[x] {
+                    last = x;
+                }
+                x += 1;
+            }
+            if last + 1 - start > x1 - x0 {
+                (x0, x1) = (start, last + 1);
+            }
+            x = last + 1;
+        }
         // praktisch gleich (blinkender Cursor o. Ä. erlaubt)?
-        let same = ha.iter().zip(&hb).filter(|(a, b)| a == b).count();
-        if same as f32 >= h as f32 * 0.985 {
+        if diff_rows as f32 <= h as f32 * 0.015 || x1 <= x0 + 8 {
             return Step::Unchanged;
         }
+        // Rechts im bewegten Bereich liegt meist die Scrollleiste (wandernder Griff)
+        if x1 - x0 >= 160 {
+            x1 -= 24;
+        }
+        let ha = row_hashes(&self.prev, w, h, bpp, x0, x1);
+        let hb = row_hashes(&frame, w, h, bpp, x0, x1);
+
         // feststehender Kopf- und Fußbereich
         let top = ha.iter().zip(&hb).take_while(|(a, b)| a == b).count();
         let bottom_now = ha.iter().rev().zip(hb.iter().rev()).take_while(|(a, b)| a == b).count();
@@ -141,7 +182,6 @@ impl Stitcher {
         // neue Zeilen: B[end - dy .. end]
         self.body.extend_from_slice(&frame[(end - dy) * w * bpp..end * w * bpp]);
         self.prev = frame;
-        self.prev_hash = hb;
         self.last_dy = Some(dy);
         Step::Appended(dy)
     }
@@ -241,4 +281,44 @@ mod tests {
         let mut s = Stitcher::new(frame(&d, w, h, 0, 0, 0), w, h, 1);
         assert_eq!(s.push(frame(&d, w, h, 400, 0, 0)), Step::NoMatch);
     }
+
+    /// Feste Seitenleiste links und ein wandernder Scrollleisten-Griff mitten im
+    /// Bereich (Auswahl breiter als der scrollende Inhalt)
+    #[test]
+    fn ignores_fixed_sidebar_and_scroll_thumb() {
+        let (w, h, total, side) = (400, 160, 700, 120);
+        let cw = 240; // Inhaltsbreite, danach eine Scrollleiste (16 px) und Rest
+        let d = doc(cw, total);
+        let make = |pos: usize| {
+            let mut f = vec![240u8; w * h];
+            let thumb = pos * h / total;
+            for y in 0..h {
+                for x in 0..side {
+                    f[y * w + x] = ((x * 7 + y * 3) % 97) as u8; // Seitenleiste, fest
+                }
+                // Fensterrand, der seine Farbe wechselt (aktiv/inaktiv)
+                f[y * w] = if (pos / 70) % 2 == 0 { 20 } else { 220 };
+                for x in 0..cw {
+                    f[y * w + side + x] = d[(pos + y) * cw + x];
+                }
+                for x in side + cw..side + cw + 16 {
+                    f[y * w + x] = if y >= thumb && y < thumb + 30 { 90 } else { 230 };
+                }
+            }
+            f
+        };
+        let mut s = Stitcher::new(make(0), w, h, 1);
+        let mut pos = 0;
+        while pos + h < total {
+            pos = (pos + 70).min(total - h);
+            let r = s.push(make(pos));
+            assert!(matches!(r, Step::Appended(_)), "pos {pos}: {r:?}");
+        }
+        let (_, rows, px) = s.finish();
+        assert_eq!(rows, total);
+        for y in 0..total {
+            assert_eq!(&px[y * w + side..y * w + side + cw], &d[y * cw..(y + 1) * cw], "Zeile {y}");
+        }
+    }
 }
+

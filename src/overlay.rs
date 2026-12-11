@@ -466,18 +466,21 @@ fn layout_buttons(ov: &mut Ov) {
             (Action::Cancel, "\u{E711}", "", false),
         ],
     };
-    let f = font((14.0 * s) as i32, 400, w!("Segoe UI"));
+    let ft = font((14.0 * s) as i32, 400, w!("Segoe UI"));
+    // Hauptknopf wird fett gezeichnet – auch so messen
+    let fb = font((14.0 * s) as i32, 600, w!("Segoe UI"));
     let bh = (34.0 * s) as i32;
     let pad = (12.0 * s) as i32;
     let icon_w = (16.0 * s) as i32;
     let gap = (4.0 * s) as i32;
     let mut widths = Vec::new();
-    for (_, _, label, _) in &defs {
-        let tw = if label.is_empty() { 0 } else { text_size(ov.back.dc, f, label).cx + (7.0 * s) as i32 };
+    for (_, _, label, primary) in &defs {
+        let tw = if label.is_empty() { 0 } else { text_size(ov.back.dc, if *primary { fb } else { ft }, label).cx + (7.0 * s) as i32 };
         widths.push(pad * 2 + icon_w + tw - if label.is_empty() { (2.0 * s) as i32 } else { 0 });
     }
     unsafe {
-        let _ = DeleteObject(f.into());
+        let _ = DeleteObject(ft.into());
+        let _ = DeleteObject(fb.into());
     }
     let inner = (5.0 * s) as i32;
     let total_w: i32 = widths.iter().sum::<i32>() + gap * (defs.len() as i32 - 1) + inner * 2;

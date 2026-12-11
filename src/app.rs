@@ -747,6 +747,7 @@ impl App {
         }
         self.set_base(ctx, Arc::new(cropped));
         self.fit = true;
+        self.pan = Vec2::ZERO;
         self.status = format!("{} {} × {} px", t("Zugeschnitten auf", "Cropped to"), x1 - x0, y1 - y0);
     }
 
@@ -1191,7 +1192,10 @@ impl App {
                     Key::S => self.save_as(),
                     Key::O => self.dialog_open(ctx),
                     Key::N => self.start_capture(ctx, tray::Cmd::Capture),
-                    Key::Num0 => self.fit = true,
+                    Key::Num0 => {
+                        self.fit = true;
+                        self.pan = Vec2::ZERO;
+                    }
                     Key::B => {
                         if let Some(id) = self.selected {
                             self.bake(ctx, Some(id));
@@ -1269,8 +1273,13 @@ impl App {
         self.canvas_rect = avail;
         let resp = ui.allocate_rect(avail, Sense::click_and_drag());
         if self.fit {
-            self.zoom = self.fit_zoom(avail.size(), self.ppp());
-            self.pan = Vec2::ZERO;
+            // Bildlauf bleibt möglich (lange Scrolling-Screenshots werden nur an die
+            // Breite angepasst); nur bei geänderter Größe wieder von oben
+            let z = self.fit_zoom(avail.size(), self.ppp());
+            if (z - self.zoom).abs() > 1e-4 {
+                self.pan = Vec2::ZERO;
+            }
+            self.zoom = z;
         }
         self.clamp_pan();
 

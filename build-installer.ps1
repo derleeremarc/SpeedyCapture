@@ -42,8 +42,9 @@ if (Test-Path $web) {
         if (-not (Test-Path $f)) { continue }
         $html = [IO.File]::ReadAllText($f, $utf8)
         $html = [regex]::Replace($html, 'SpeedyCapture-Setup-[0-9.]+\.exe', "SpeedyCapture-Setup-$version.exe")
-        $html = [regex]::Replace($html, '(<li><span>Version</span><span>)[^<]*(</span></li>)', "`${1}$version`${2}")
-        $html = [regex]::Replace($html, "(<li><span>$($seite.Groesse)</span><span>)[^<]*(</span></li>)", "`${1}$($seite.MB) MB`${2}")
+        # nur die erste Angabe (Windows-Karte); Mac/Linux haben eigene Versionen und Groessen
+        $html = ([regex]'(<li><span>Version</span><span>)[^<]*(</span></li>)').Replace($html, "`${1}$version`${2}", 1)
+        $html = ([regex]"(<li><span>$($seite.Groesse)</span><span>)[^<]*(</span></li>)").Replace($html, "`${1}$($seite.MB) MB`${2}", 1)
         $html = [regex]::Replace($html, '(<details class="hash">.*?<code>Get-FileHash</code>.*?<code>)[0-9a-f]{64}(</code>)', "`${1}$hash`${2}", 'Singleline')
         [IO.File]::WriteAllText($f, $html, $utf8)
     }
