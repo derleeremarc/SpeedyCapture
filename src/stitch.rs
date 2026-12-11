@@ -133,31 +133,61 @@ impl Stitcher {
         let informative: Vec<bool> = (0..h).map(|y| y == 0 || ha[y] != ha[y - 1]).collect();
 
         let min_overlap = (region / 6).max(6);
-        let mut best: Option<(usize, f32, usize)> = None; // (dy, score, matched informative rows)
+        // Ein zusammenhängender Streifen darf nicht passen: Viele Seiten verändern
+        // ihre feste Kopfzeile beim ersten Scrollen (kleiner, Schatten …), ein
+        // Bildkarussell wechselt, ein Banner blendet sich ein. Der Streifen wird so
+        // klein wie möglich gewählt (höchstens die halbe Überlappung); außerhalb muss
+        // es streng passen. Verstreute Abweichungen – typisch für einen falschen
+        // Versatz bei ähnlich aussehendem Inhalt – lassen sich so nicht wegerklären.
+        // (dy, Streifenhöhe, Trefferquote, passende informative Zeilen)
+        let mut best: Option<(usize, usize, f32, usize)> = None;
+        let mut m = Vec::with_capacity(region);
         for dy in 1..=region.saturating_sub(min_overlap) {
             // B[y] == A[y + dy] für y in top..end-dy
-            let (mut hit, mut total, mut info_hit, mut info_total) = (0usize, 0usize, 0usize, 0usize);
-            for y in top..end - dy {
-                let m = hb[y] == ha[y + dy];
-                total += 1;
-                hit += m as usize;
-                if informative[y + dy] {
-                    info_total += 1;
-                    info_hit += m as usize;
+            m.clear();
+            m.extend((top..end - dy).map(|y| hb[y] == ha[y + dy]));
+            let n = m.len();
+            // Streifen mit den meisten Abweichungen (größte Teilsumme: +1 Abweichung, −1 Treffer)
+            let (mut cur, mut cur_start, mut band_sum, mut b0, mut b1) = (0i64, 0usize, 0i64, 0usize, 0usize);
+            for (i, &ok) in m.iter().enumerate() {
+                if cur <= 0 {
+                    cur = 0;
+                    cur_start = i;
+                }
+                cur += if ok { -1 } else { 1 };
+                if cur > band_sum {
+                    (band_sum, b0, b1) = (cur, cur_start, i + 1);
                 }
             }
-            if total == 0 {
+            let band = b1 - b0;
+            if band * 2 > n || n - band < min_overlap {
                 continue;
             }
-            let score = if info_total >= 3 { info_hit as f32 / info_total as f32 } else { hit as f32 / total as f32 };
-            let raw = hit as f32 / total as f32;
-            if raw < 0.9 || score < 0.9 {
+            let (mut hit, mut info_hit, mut info_total) = (0usize, 0usize, 0usize);
+            for (i, &ok) in m.iter().enumerate() {
+                if i >= b0 && i < b1 {
+                    continue;
+                }
+                hit += ok as usize;
+                if informative[top + i + dy] {
+                    info_total += 1;
+                    info_hit += ok as usize;
+                }
+            }
+            let rest = n - band;
+            let raw = hit as f32 / rest as f32;
+            let score = if info_total >= 3 { info_hit as f32 / info_total as f32 } else { raw };
+            // ohne Streifen wie bisher, mit Streifen etwas strenger
+            let need = if band == 0 { 0.9 } else { 0.93 };
+            if raw < need || score < need {
                 continue;
             }
             let better = match best {
                 None => true,
-                Some((bdy, bs, bi)) => {
-                    if (score - bs).abs() > 0.004 {
+                Some((bdy, bband, bs, bi)) => {
+                    if band.abs_diff(bband) > 8 {
+                        band < bband
+                    } else if (score - bs).abs() > 0.004 {
                         score > bs
                     } else if let Some(exp) = self.last_dy {
                         // gleich gut: näher an der bisherigen Schrittweite
@@ -168,10 +198,10 @@ impl Stitcher {
                 }
             };
             if better {
-                best = Some((dy, score, info_hit));
+                best = Some((dy, band, score, info_hit));
             }
         }
-        let Some((dy, _, _)) = best else { return Step::NoMatch };
+        let Some((dy, _, _, _)) = best else { return Step::NoMatch };
 
         // Fußzeile festschreiben: Inhalt des ersten Bildes darunter abschneiden
         if self.footer.is_none() {
@@ -272,6 +302,65 @@ mod tests {
         let first = frame(&d, w, h, 0, hd, ft);
         assert_eq!(&px[..hd * w], &first[..hd * w]);
         assert_eq!(&px[hd * w..(rows - ft) * w], &d[hd * w..]);
+    }
+
+    /// Feste Kopfzeile, die nach dem ersten Scrollen anders aussieht (kleiner
+    /// Schatten o. Ä.) – darf den Anschluss nicht verhindern
+    #[test]
+    fn header_changing_on_scroll() {
+        let (w, h, total, hd) = (200, 160, 700, 30);
+        let d = doc(w, total);
+        let make = |pos: usize| {
+            let mut f = frame(&d, w, h, pos, hd, 0);
+            if pos > 0 {
+                for y in 0..hd {
+                    for x in 0..w {
+                        f[y * w + x] = 90 + ((x + y) % 7) as u8; // „geschrumpfte“ Kopfzeile
+                    }
+                }
+            }
+            f
+        };
+        let mut s = Stitcher::new(make(0), w, h, 1);
+        let mut pos = 0;
+        while pos + h < total {
+            pos = (pos + 25).min(total - h);
+            let r = s.push(make(pos));
+            assert!(matches!(r, Step::Appended(_)), "pos {pos}: {r:?}");
+        }
+        let (_, rows, px) = s.finish();
+        assert_eq!(rows, total);
+        assert_eq!(&px[hd * w..], &d[hd * w..]);
+    }
+
+    /// Bildkarussell im Inhalt, das zwischen zwei Bildern die Farbe wechselt
+    #[test]
+    fn carousel_changing_between_frames() {
+        let (w, h, total) = (200, 160, 700);
+        let d = doc(w, total);
+        let make = |pos: usize, color: u8| {
+            let mut f = frame(&d, w, h, pos, 0, 0);
+            for y in 0..h {
+                let row = pos + y;
+                if (100..150).contains(&row) {
+                    for x in 20..180 {
+                        f[y * w + x] = color;
+                    }
+                }
+            }
+            f
+        };
+        let mut s = Stitcher::new(make(0, 10), w, h, 1);
+        let mut pos = 0;
+        let mut k = 0u8;
+        while pos + h < total {
+            pos = (pos + 40).min(total - h);
+            k += 1;
+            let r = s.push(make(pos, 10 + (k % 3) * 70));
+            assert!(matches!(r, Step::Appended(_)), "pos {pos}: {r:?}");
+        }
+        let (_, rows, _) = s.finish();
+        assert_eq!(rows, total);
     }
 
     #[test]
