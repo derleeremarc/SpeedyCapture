@@ -261,11 +261,15 @@ pub fn run(r: RECT) -> Option<image::RgbaImage> {
     let first = capture::grab(r).bgra;
     let mut grabbed = first.clone();
     let mut pushed = first.clone();
-    let mut st = Stitcher::new(first, w, h, 4);
+    let mut st = Stitcher::new_at(first, w, h, 4, cursor_in(r));
     let mut state = State::Waiting;
-    // Laufend mitfotografieren. Angesetzt wird ein Bild, sobald es kurz stillsteht
-    // (zweimal gleich) – mitten im Scrollen sind Browser oft noch nicht fertig
-    // gezeichnet.
+    // Laufend mitfotografieren. Angesetzt wird ein Bild, sobald es ruht: Mitten im
+    // sanften Scrollen zeichnen Browser Text an Zwischenpositionen leicht anders,
+    // solche Bilder passen nirgends pixelgenau. „Ruhig“ heißt: zwischen zwei
+    // Aufnahmen ändern sich höchstens 8 % der Zeilen – ein- und ausblendende
+    // Link-Vorschau oder Hover-Effekte zählen nicht als Bewegung. Der Mauszeiger
+    // wird mitgegeben: Darunter verändern Hover-Effekte die Seite, und der Browser
+    // blendet bei Links unten eine Vorschau ein.
     loop {
         if with(|p| p.done.is_some()).unwrap_or(true) {
             break;
@@ -275,13 +279,14 @@ pub fn run(r: RECT) -> Option<image::RgbaImage> {
             continue;
         }
         let f = capture::grab(r).bgra;
-        let still = f == grabbed;
+        let cursor = cursor_in(r);
+        let still = changed_rows(&f, &grabbed, w, h) * 100 <= h * 8;
         grabbed = f;
         if !still || grabbed == pushed {
             continue;
         }
         pushed = grabbed.clone();
-        let next = match st.push(grabbed.clone()) {
+        let next = match st.push_at(grabbed.clone(), cursor) {
             Step::Unchanged => state,
             Step::Appended(_) => State::Scrolling,
             // nach oben gescrollt oder zu weit auf einmal: bisheriges Bild bleibt
@@ -298,6 +303,36 @@ pub fn run(r: RECT) -> Option<image::RgbaImage> {
     let ok = with(|p| p.done != Some(false)).unwrap_or(false);
     stop_mouse_hook(mouse_tid);
     hook::set_route(Route::Hotkeys);
+    // Zum Schluss ein Bild ohne Hover und Link-Vorschau. Verlässt der Zeiger das
+    // Browserfenster, bleibt die Vorschau stehen – er geht deshalb an den rechten
+    // Rand des Bereichs, wo bei Browsern die Scrollleiste liegt (kein Link).
+    if ok && cursor_in(r).is_some() {
+        let mut pt = POINT::default();
+        unsafe {
+            let _ = GetCursorPos(&mut pt);
+            let _ = SetCursorPos(r.right - 12, (r.top + r.bottom) / 2);
+        }
+        // Browser blenden Hover und Link-Vorschau verzögert aus: warten, bis sich
+        // das Bild verändert hat und ruhig steht (mindestens 1,2 s, höchstens 3 s)
+        let t0 = Instant::now();
+        let mut last = capture::grab(r).bgra;
+        let mut changed = false;
+        loop {
+            pump(100);
+            let f = capture::grab(r).bgra;
+            let settled = f == last;
+            changed |= f != grabbed;
+            last = f;
+            let waited = t0.elapsed();
+            if (changed && settled && waited > Duration::from_millis(1200)) || waited > Duration::from_secs(3) {
+                break;
+            }
+        }
+        st.push_at(last, None);
+        unsafe {
+            let _ = SetCursorPos(pt.x, pt.y);
+        }
+    }
     unsafe {
         let _ = DestroyWindow(panel.hwnd);
         let _ = DestroyWindow(panel.frame);
@@ -454,4 +489,20 @@ unsafe extern "system" fn panel_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
     })
     .flatten();
     r.unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wp, lp) })
+}
+
+/// Mauszeiger innerhalb des Bereichs (relativ dazu), sonst None
+fn cursor_in(r: RECT) -> Option<(usize, usize)> {
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p) }.ok()?;
+    (p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom)
+        .then(|| ((p.x - r.left) as usize, (p.y - r.top) as usize))
+}
+
+/// Anzahl Zeilen, in denen sich zwei gleich große Bilder (BGRA) unterscheiden
+fn changed_rows(a: &[u8], b: &[u8], w: usize, h: usize) -> usize {
+    if a.len() != b.len() {
+        return h;
+    }
+    a.chunks_exact(w * 4).zip(b.chunks_exact(w * 4)).filter(|(x, y)| x != y).count()
 }
